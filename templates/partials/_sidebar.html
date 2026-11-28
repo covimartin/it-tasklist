@@ -1,0 +1,483 @@
+<aside id="appSidebar" class="sidebar">
+    <div class="sidebar-brand">
+        <span><i class="bi bi-hdd-rack-fill text-info me-2"></i> IT Task Center</span>
+        <button type="button" class="btn btn-sm text-white d-lg-none p-0 border-0 bg-transparent" onclick="toggleMobileSidebar(false)" aria-label="Tutup Menu">
+            <i class="bi bi-x-lg fs-5"></i>
+        </button>
+    </div>
+    <div class="sidebar-menu">
+        <!-- 1. TASK LIST -->
+        {% if has_perm('tasks', 'view') %}
+        <div class="sidebar-section-title">
+            <span><i class="bi bi-folder-fill text-warning me-1"></i> TASK LIST</span>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('taskSubCategoriesContainer', ['taskToggleIcon'], 'it_task_menu_tasks')" title="Hide/Unhide Sub-Menu">
+                    <i class="bi bi-chevron-right" id="taskToggleIcon"></i>
+                </button>
+                {% if role == 'super_admin' %}
+                <button class="btn btn-sm text-white p-0 bg-transparent border-0" data-bs-toggle="modal" data-bs-target="#addCategoryModal" title="Tambah Kategori Task">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+
+        <ul class="folder-list">
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'tasks' and active_category == 'All' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='tasks', sidebar_cat='All') }}" class="sidebar-link">
+                        <i class="bi bi-folder2-open text-warning me-2"></i> All Task list
+                    </a>
+                    <span class="badge bg-secondary rounded-pill">{{ status_counts['Done'] + status_counts['On Progress'] + status_counts['Pending'] }}</span>
+                </div>
+            </li>
+        </ul>
+
+        <ul class="folder-list ps-3 border-start border-secondary ms-2" id="taskSubCategoriesContainer" style="display: none;">
+            {% for cat in categories %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'tasks' and active_category == cat.name %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='tasks', sidebar_cat=cat.name) }}" class="sidebar-link">
+                        <i class="bi bi-folder2 text-info me-2"></i> {{ cat.name }}
+                    </a>
+                    <span class="badge bg-dark border border-secondary me-1">{{ category_counts.get(cat.name, 0) }}</span>
+                    {% if role == 'super_admin' %}
+                    <div class="cat-actions">
+                        <button type="button" class="text-info" title="Edit Kategori" data-bs-toggle="modal" data-bs-target="#editCatModal{{ cat.id }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <a href="{{ url_for('delete_category', cat_id=cat.id) }}" class="text-danger" title="Hapus Kategori" onclick="return confirm('Hapus kategori {{ cat.name }}?')">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        <!-- 2-6. OPERATIONS -->
+        {% if has_perm('incidents', 'view') or has_perm('pm_schedule', 'view') or has_perm('change_management', 'view') or has_perm('uptime_monitor', 'view') or has_perm('notes', 'view') %}
+        <div class="sidebar-section-title mt-4">
+            <span><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i> Operations</span>
+        </div>
+        <ul class="folder-list">
+            {% if has_perm('incidents', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'incident_summary' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='incident_summary') }}" class="sidebar-link">
+                        <i class="bi bi-graph-up-arrow text-danger me-2"></i> Incident Summary
+                    </a>
+                    {% if inc_analytics.kpis.open_in_progress > 0 %}
+                    <span class="badge bg-danger rounded-pill">{{ inc_analytics.kpis.open_in_progress }}</span>
+                    {% endif %}
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('pm_schedule', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'pm_schedule' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='pm_schedule') }}" class="sidebar-link">
+                        <i class="bi bi-wrench-adjustable-circle text-success me-2"></i> Preventive Schedule
+                    </a>
+                    {% if pm_overdue_count > 0 %}
+                    <span class="badge bg-danger rounded-pill" title="Jadwal Terlambat">{{ pm_overdue_count }}</span>
+                    {% elif pm_due_soon_count > 0 %}
+                    <span class="badge bg-warning text-dark rounded-pill" title="Segera Jatuh Tempo">{{ pm_due_soon_count }}</span>
+                    {% endif %}
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('change_management', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'change_management' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='change_management') }}" class="sidebar-link">
+                        <i class="bi bi-git text-warning me-2"></i> Change Mgmt (RFC)
+                    </a>
+                    {% if upcoming_rfc_count > 0 %}
+                    <span class="badge bg-primary rounded-pill">{{ upcoming_rfc_count }}</span>
+                    {% endif %}
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('uptime_monitor', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'uptime_monitor' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='uptime_monitor') }}" class="sidebar-link">
+                        <i class="bi bi-activity text-info me-2"></i> Live Uptime Monitor
+                    </a>
+                    {% if offline_monitors_count > 0 %}
+                    <span class="badge bg-danger rounded-pill">{{ offline_monitors_count }} Off</span>
+                    {% endif %}
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('notes', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'notes' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='notes') }}" class="sidebar-link">
+                        <i class="bi bi-journal-code text-warning me-2"></i> IT Notes & Runbooks
+                    </a>
+                    <span class="badge bg-secondary rounded-pill">{{ notes_data|length }}</span>
+                </div>
+            </li>
+            {% endif %}
+        </ul>
+        {% endif %}
+
+        <!-- 7-12. ASSET INVENTORY, HARDWARE & SOFTWARE -->
+        {% if has_perm('all_assets', 'view') or has_perm('topology', 'view') or has_perm('ipam', 'view') or has_perm('spareparts', 'view') %}
+        <div class="sidebar-section-title mt-4">
+            <span><i class="bi bi-pc-display text-info me-1"></i> Asset Inventory</span>
+        </div>
+        <ul class="folder-list">
+            {% if has_perm('all_assets', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'hardware' and hw_view == 'assets' and selected_hw_section == 'All' and selected_hw_cat == 'All' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='hardware', hw_view='assets', hw_section='All', hw_cat='All') }}" class="sidebar-link">
+                        <i class="bi bi-grid-fill text-info me-2"></i> All Assets (360° ITAM)
+                    </a>
+                    {% if low_stock_count > 0 %}
+                    <span class="badge bg-warning text-dark rounded-pill" title="Sparepart Low Stock">{{ low_stock_count }}</span>
+                    {% endif %}
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('topology', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'hardware' and hw_view == 'topology' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='hardware', hw_view='topology') }}" class="sidebar-link">
+                        <i class="bi bi-diagram-3-fill text-primary me-2"></i> Network Topology
+                    </a>
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('ipam', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'hardware' and hw_view == 'ipam' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='hardware', hw_view='ipam') }}" class="sidebar-link">
+                        <i class="bi bi-hdd-network-fill text-success me-2"></i> IPAM Subnet Grid
+                    </a>
+                </div>
+            </li>
+            {% endif %}
+
+            {% if has_perm('spareparts', 'view') %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'hardware' and hw_view == 'spareparts' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='hardware', hw_view='spareparts') }}" class="sidebar-link">
+                        <i class="bi bi-box-seam-fill text-warning me-2"></i> Spareparts & Stock
+                    </a>
+                </div>
+            </li>
+            {% endif %}
+        </ul>
+        {% endif %}
+
+        <!-- SUB-SECTION HARDWARE -->
+        {% if has_perm('hardware', 'view') %}
+        <div class="sidebar-section-title mt-2">
+            <span><i class="bi bi-router-fill text-primary me-1"></i> Hardware</span>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('hwSubMenuContainer', ['hwToggleIcon'], 'it_task_menu_hw')" title="Hide/Unhide">
+                    <i class="bi bi-chevron-right" id="hwToggleIcon"></i>
+                </button>
+                {% if role == 'super_admin' %}
+                <button type="button" class="btn btn-sm text-white p-0 bg-transparent border-0" onclick="openAddHwCatModal('Hardware')" title="Tambah Sub-Menu Hardware">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        <ul class="folder-list ps-3 border-start border-secondary ms-2" id="hwSubMenuContainer" style="display: none;">
+            {% for hc in hw_sub_categories %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'hardware' and selected_hw_cat == hc.name %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='hardware', hw_view='assets', hw_section='Hardware', hw_cat=hc.name) }}" class="sidebar-link">
+                        <i class="bi bi-hdd-network text-info me-2"></i> {{ hc.name }}
+                    </a>
+                    {% if role == 'super_admin' %}
+                    <div class="cat-actions">
+                        <button type="button" class="text-info" title="Edit Sub-Menu" data-bs-toggle="modal" data-bs-target="#editHwCatModal{{ hc.id }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <a href="{{ url_for('delete_hw_category', hc_id=hc.id) }}" class="text-danger" title="Hapus Sub-Menu" onclick="return confirm('Hapus sub-menu {{ hc.name }}?')">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        <!-- SUB-SECTION SOFTWARE -->
+        {% if has_perm('software', 'view') %}
+        <div class="sidebar-section-title mt-2">
+            <span><i class="bi bi-window-stack text-success me-1"></i> Software</span>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('swSubMenuContainer', ['swToggleIcon'], 'it_task_menu_sw')" title="Hide/Unhide">
+                    <i class="bi bi-chevron-right" id="swToggleIcon"></i>
+                </button>
+                {% if role == 'super_admin' %}
+                <button type="button" class="btn btn-sm text-white p-0 bg-transparent border-0" onclick="openAddHwCatModal('Software')" title="Tambah Sub-Menu Software">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        <ul class="folder-list ps-3 border-start border-secondary ms-2" id="swSubMenuContainer" style="display: none;">
+            {% for sc in sw_sub_categories %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'hardware' and selected_hw_cat == sc.name %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='hardware', hw_view='assets', hw_section='Software', hw_cat=sc.name) }}" class="sidebar-link">
+                        <i class="bi bi-app-indicator text-success me-2"></i> {{ sc.name }}
+                    </a>
+                    {% if role == 'super_admin' %}
+                    <div class="cat-actions">
+                        <button type="button" class="text-info" title="Edit Sub-Menu" data-bs-toggle="modal" data-bs-target="#editHwCatModal{{ sc.id }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <a href="{{ url_for('delete_hw_category', hc_id=sc.id) }}" class="text-danger" title="Hapus Sub-Menu" onclick="return confirm('Hapus sub-menu {{ sc.name }}?')">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        <!-- 13. LICENSES & CONTRACTS -->
+        {% if has_perm('licenses', 'view') %}
+        <div class="sidebar-section-title mt-4">
+            <span><i class="bi bi-file-earmark-medical-fill text-info me-1"></i> Subscriptions</span>
+        </div>
+        <ul class="folder-list">
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'licenses' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='licenses') }}" class="sidebar-link">
+                        <i class="bi bi-patch-check-fill text-info me-2"></i> Licenses & Contracts
+                    </a>
+                    {% if lic_expired_count > 0 %}
+                    <span class="badge bg-danger rounded-pill" title="Expired">{{ lic_expired_count }}</span>
+                    {% elif lic_expiring_count > 0 %}
+                    <span class="badge bg-warning text-dark rounded-pill" title="Expiring Soon">{{ lic_expiring_count }}</span>
+                    {% endif %}
+                </div>
+            </li>
+        </ul>
+        {% endif %}
+
+        <!-- 14. CREDENTIAL VAULT -->
+        {% if has_perm('credentials', 'view') %}
+        <div class="sidebar-section-title mt-3">
+            <span><i class="bi bi-shield-lock-fill text-success me-1"></i> Credential Vault</span>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('credSubMenuContainer', ['credToggleIcon', 'credFolderChevron'], 'it_task_menu_cred')" title="Hide/Unhide Sub-Menu">
+                    <i class="bi bi-chevron-right" id="credToggleIcon"></i>
+                </button>
+                {% if role == 'super_admin' %}
+                <button class="btn btn-sm text-white p-0 bg-transparent border-0" data-bs-toggle="modal" data-bs-target="#addCredCatModal" title="Tambah Sub-Menu">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+                {% endif %}
+            </div>
+        </div>
+
+        <ul class="folder-list">
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'credentials' and selected_cred_cat == 'All' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='credentials', cred_cat='All', cred_sort=cred_sort) }}" class="sidebar-link">
+                        <i class="bi bi-key-fill text-success me-2"></i> Encrypted Vault
+                    </a>
+                    {% if cred_overdue_count > 0 %}
+                    <span class="badge bg-danger rounded-pill me-1" title="Password Rotation Overdue">{{ cred_overdue_count }}</span>
+                    {% endif %}
+                    <button type="button" class="folder-toggle-btn" onclick="togglePersistentSection('credSubMenuContainer', ['credToggleIcon', 'credFolderChevron'], 'it_task_menu_cred')">
+                        <i class="bi bi-chevron-right" id="credFolderChevron"></i>
+                    </button>
+                </div>
+            </li>
+        </ul>
+
+        <ul class="folder-list ps-3 border-start border-secondary ms-2" id="credSubMenuContainer" style="display: none;">
+            {% for cc in cred_categories %}
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'credentials' and selected_cred_cat == cc.name %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='credentials', cred_cat=cc.name, cred_sort=cred_sort) }}" class="sidebar-link">
+                        <i class="bi bi-folder2 text-info me-2"></i> {{ cc.name }}
+                    </a>
+                    {% if role == 'super_admin' %}
+                    <div class="cat-actions">
+                        <button type="button" class="text-info" title="Edit Sub-Menu" data-bs-toggle="modal" data-bs-target="#editCredCatModal{{ cc.id }}">
+                            <i class="bi bi-pencil-square"></i>
+                        </button>
+                        <a href="{{ url_for('delete_cred_category', cc_id=cc.id) }}" class="text-danger" title="Hapus Sub-Menu" onclick="return confirm('Hapus sub-menu {{ cc.name }}?')">
+                            <i class="bi bi-trash"></i>
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        <!-- 15. DIRECTORY / CONTACT -->
+        {% if has_perm('contacts', 'view') %}
+        <div class="sidebar-section-title mt-3">
+            <span><i class="bi bi-person-lines-fill text-warning me-1"></i> Directory</span>
+        </div>
+        <ul class="folder-list">
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'contacts' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='contacts') }}" class="sidebar-link">
+                        <i class="bi bi-journal-bookmark-fill text-warning me-2"></i> Contact
+                    </a>
+                </div>
+            </li>
+        </ul>
+        {% endif %}
+
+        <!-- ADMINISTRATION (KHUSUS SUPER ADMIN) -->
+        {% if role == 'super_admin' %}
+        <div class="sidebar-section-title mt-4">
+            <span><i class="bi bi-shield-check text-info me-1"></i> Administration</span>
+        </div>
+        <ul class="folder-list">
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'users' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='users') }}" class="sidebar-link">
+                        <i class="bi bi-person-badge-fill text-info me-2"></i> User & Backup DB
+                    </a>
+                </div>
+            </li>
+            <li>
+                <div class="sidebar-item-row {% if active_tab == 'audit_logs' %}active{% endif %}">
+                    <a href="{{ url_for('dashboard', tab='audit_logs') }}" class="sidebar-link">
+                        <i class="bi bi-journal-text text-warning me-2"></i> Audit Trail Log
+                    </a>
+                </div>
+            </li>
+        </ul>
+        {% endif %}
+    </div>
+</aside>
+
+{% if role == 'super_admin' %}
+<div class="modal fade" id="addCategoryModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('add_category') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Tambah Kategori Task</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" name="category_name" class="form-control form-control-sm" placeholder="Nama kategori..." required>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% for cat in categories %}
+<div class="modal fade" id="editCatModal{{ cat.id }}" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('edit_category', cat_id=cat.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Edit Kategori Task</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" name="category_name" value="{{ cat.name }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+<div class="modal fade" id="addHwCatModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('add_hw_category') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="addHwCatModalTitle">Tambah Sub-Menu</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="section" id="addHwCatSectionInput" value="Hardware">
+                <input type="text" name="hw_cat_name" class="form-control form-control-sm" placeholder="Nama sub-menu..." required>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% for hc in all_hw_categories %}
+<div class="modal fade" id="editHwCatModal{{ hc.id }}" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('edit_hw_category', hc_id=hc.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Edit Sub-Menu</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" name="hw_cat_name" value="{{ hc.name }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+<div class="modal fade" id="addCredCatModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('add_cred_category') }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Tambah Sub-Menu Kredensial</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" name="cred_cat_name" class="form-control form-control-sm" placeholder="Nama sub-menu..." required>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% for cc in cred_categories %}
+<div class="modal fade" id="editCredCatModal{{ cc.id }}" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('edit_cred_category', cc_id=cc.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Edit Sub-Menu Kredensial</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" name="cred_cat_name" value="{{ cc.name }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success btn-sm">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}

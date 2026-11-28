@@ -1,0 +1,187 @@
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <span class="fw-bold text-dark fs-5"><i class="bi bi-git text-warning me-2"></i> IT Change Management & RFC Log</span>
+            <div class="small text-muted">Catatan perubahan infrastruktur, upgrade firmware, migrasi VLAN, serta rencana rollback.</div>
+        </div>
+        {% if role in ['super_admin', 'admin'] %}
+        <button class="btn btn-warning text-dark fw-bold btn-sm" data-bs-toggle="modal" data-bs-target="#addRfcModal">+ Buat Change Request (RFC)</button>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>RFC ID</th>
+                    <th>Judul Perubahan</th>
+                    <th>Target Sistem</th>
+                    <th>Jadwal Eksekusi</th>
+                    <th>Risk</th>
+                    <th>Status</th>
+                    <th>PIC</th>
+                    <th>Rollback Plan</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for rfc in change_requests %}
+                <tr>
+                    <td class="fw-bold">{{ rfc.rfc_code }}</td>
+                    <td class="fw-bold text-dark">{{ rfc.title }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ rfc.system_target }}</span></td>
+                    <td class="small">{{ rfc.scheduled_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>
+                        <span class="badge {% if rfc.risk_level == 'High' %}bg-danger{% elif rfc.risk_level == 'Medium' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">
+                            {{ rfc.risk_level }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge {% if rfc.status == 'Completed' %}bg-success{% elif rfc.status == 'Rolled Back' %}bg-danger{% elif rfc.status == 'Approved' %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ rfc.status }}
+                        </span>
+                    </td>
+                    <td>{{ rfc.pic }}</td>
+                    <td class="small text-secondary">{{ rfc.rollback_plan or '-' }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            {% if role in ['super_admin', 'admin'] %}
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editRfcModal{{ rfc.id }}" title="Edit RFC"><i class="bi bi-pencil-square"></i></button>
+                            {% endif %}
+                            {% if role == 'super_admin' %}
+                            <a href="{{ url_for('delete_rfc', rfc_id=rfc.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus {{ rfc.rfc_code }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada catatan Change Management (RFC).</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if role in ['super_admin', 'admin'] %}
+<div class="modal fade" id="addRfcModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('add_rfc') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Buat Change Request Baru ({{ next_rfc_code }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label">Judul Perubahan</label>
+                        <input type="text" name="title" class="form-control" placeholder="Contoh: Upgrade RouterOS Core Mikrotik ke v7.16" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Target Sistem / Perangkat</label>
+                        <input type="text" name="system_target" class="form-control" placeholder="Core Router / VLAN 20" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Jadwal Eksekusi</label>
+                        <input type="datetime-local" name="scheduled_at" class="form-control" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Risk Level</label>
+                        <select name="risk_level" class="form-select">
+                            <option value="Low">Low</option>
+                            <option value="Medium" selected>Medium</option>
+                            <option value="High">High</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select">
+                            <option value="Draft">Draft</option>
+                            <option value="Approved" selected>Approved</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Rolled Back">Rolled Back</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">PIC</label>
+                        <input type="text" name="pic" value="{{ username }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Rollback Plan (Rencana Pemulihan Jika Gagal)</label>
+                    <textarea name="rollback_plan" rows="2" class="form-control" placeholder="Contoh: Restore file backup .rsc sebelum upgrade dan reboot ke partisi backup"></textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Catatan Implementasi</label>
+                    <textarea name="notes" rows="2" class="form-control"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-warning fw-bold text-dark btn-sm px-3">Simpan RFC</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for rfc in change_requests %}
+<div class="modal fade" id="editRfcModal{{ rfc.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('edit_rfc', rfc_id=rfc.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit {{ rfc.rfc_code }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label">Judul Perubahan</label>
+                        <input type="text" name="title" value="{{ rfc.title }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Target Sistem</label>
+                        <input type="text" name="system_target" value="{{ rfc.system_target }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Jadwal Eksekusi</label>
+                        <input type="datetime-local" name="scheduled_at" value="{{ rfc.scheduled_at.strftime('%Y-%m-%dT%H:%M') }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Risk Level</label>
+                        <select name="risk_level" class="form-select">
+                            {% for rl in ['Low', 'Medium', 'High'] %}
+                            <option value="{{ rl }}" {% if rfc.risk_level == rl %}selected{% endif %}>{{ rl }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select">
+                            {% for st in ['Draft', 'Approved', 'Completed', 'Rolled Back'] %}
+                            <option value="{{ st }}" {% if rfc.status == st %}selected{% endif %}>{{ st }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label">PIC</label>
+                        <input type="text" name="pic" value="{{ rfc.pic }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Rollback Plan</label>
+                    <textarea name="rollback_plan" rows="2" class="form-control">{{ rfc.rollback_plan or '' }}</textarea>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Catatan Implementasi</label>
+                    <textarea name="notes" rows="2" class="form-control">{{ rfc.notes or '' }}</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}

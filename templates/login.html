@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - IT Task Center</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #060b10;
+            --card-dark: rgba(13, 24, 33, 0.92);
+            --lamp-warm: #ffd166;
+            --lamp-soft: rgba(255, 209, 102, 0.32);
+            --lamp-beam: rgba(255, 224, 130, 0.14);
+            --accent-cyan: #22d3ee;
+            --border-dim: rgba(148, 163, 184, 0.18);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        /* Ambient spotlight dari lampu di bagian atas */
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(
+                ellipse 68% 55% at 50% 18%,
+                var(--lamp-beam),
+                transparent 72%
+            );
+            opacity: 0.12;
+            transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.45s ease;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        body.lamp-lit::before {
+            opacity: 1;
+            background: radial-gradient(
+                ellipse 72% 62% at 50% 20%,
+                rgba(255, 214, 110, 0.24),
+                rgba(255, 193, 7, 0.07) 48%,
+                transparent 76%
+            );
+        }
+
+        .login-stage {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            max-width: 420px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* ILUSTRASI LAMPU MEJA DI ATAS FORM */
+        .lamp-assembly {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: -14px;
+            z-index: 2;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .lamp-svg {
+            width: 170px;
+            height: 112px;
+            overflow: visible;
+        }
+
+        .lamp-shade {
+            fill: #334155;
+            stroke: #64748b;
+            stroke-width: 1.5;
+            transition: fill 0.4s ease, filter 0.4s ease, stroke 0.4s ease;
+        }
+
+        body.lamp-lit .lamp-shade {
+            fill: #fef08a;
+            stroke: #fde047;
+            filter: drop-shadow(0 0 18px rgba(255, 214, 102, 0.75));
+        }
+
+        .lamp-bulb {
+            fill: #1e293b;
+            transition: fill 0.35s ease, filter 0.35s ease;
+        }
+
+        body.lamp-lit .lamp-bulb {
+            fill: #ffffff;
+            filter: drop-shadow(0 0 14px #ffd166);
+        }
+
+        .lamp-light-cone {
+            fill: url(#lampBeamGrad);
+            opacity: 0;
+            transition: opacity 0.45s ease;
+            pointer-events: none;
+        }
+
+        body.lamp-lit .lamp-light-cone {
+            opacity: 1;
+        }
+
+        .lamp-stand {
+            stroke: #475569;
+            transition: stroke 0.4s ease;
+        }
+
+        body.lamp-lit .lamp-stand {
+            stroke: #eab308;
+        }
+
+        .lamp-status-pill {
+            margin-top: 2px;
+            font-size: 0.72rem;
+            letter-spacing: 0.04em;
+            color: var(--text-muted);
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid var(--border-dim);
+            padding: 3px 10px;
+            border-radius: 999px;
+            transition: all 0.35s ease;
+        }
+
+        body.lamp-lit .lamp-status-pill {
+            color: #fef08a;
+            border-color: rgba(253, 224, 71, 0.45);
+            box-shadow: 0 0 16px rgba(255, 209, 102, 0.25);
+        }
+
+        /* KARTU FORM LOGIN */
+        .lamp-card {
+            width: 100%;
+            background: var(--card-dark);
+            backdrop-filter: blur(16px);
+            border: 1px solid var(--border-dim);
+            border-radius: 18px;
+            padding: 32px 28px 28px;
+            box-shadow: 0 22px 50px rgba(0, 0, 0, 0.65);
+            transition: border-color 0.4s ease, box-shadow 0.4s ease, transform 0.35s ease;
+        }
+
+        body.lamp-lit .lamp-card {
+            border-color: rgba(253, 224, 71, 0.48);
+            box-shadow:
+                0 24px 60px rgba(0, 0, 0, 0.7),
+                0 0 36px rgba(255, 209, 102, 0.16),
+                inset 0 1px 0 rgba(255, 243, 176, 0.25);
+        }
+
+        .brand-title {
+            font-size: 1.35rem;
+            font-weight: 700;
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .brand-subtitle {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-align: center;
+            margin-bottom: 22px;
+        }
+
+        .form-label {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #cbd5e1;
+            margin-bottom: 6px;
+        }
+
+        .input-lamp-group {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .input-lamp-icon {
+            position: absolute;
+            left: 14px;
+            color: #64748b;
+            font-size: 1rem;
+            transition: color 0.3s ease;
+            pointer-events: none;
+        }
+
+        .form-control-lamp {
+            width: 100%;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid var(--border-dim);
+            border-radius: 10px;
+            color: #ffffff;
+            padding: 11px 42px 11px 40px;
+            font-size: 0.92rem;
+            outline: none;
+            transition: border-color 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
+        }
+
+        .form-control-lamp::placeholder {
+            color: #64748b;
+        }
+
+        .form-control-lamp:focus {
+            background: rgba(22, 33, 50, 0.96);
+            border-color: var(--lamp-warm);
+            box-shadow: 0 0 0 3px var(--lamp-soft), 0 0 18px rgba(255, 209, 102, 0.25);
+        }
+
+        .input-lamp-group:focus-within .input-lamp-icon {
+            color: var(--lamp-warm);
+        }
+
+        .toggle-pass-btn {
+            position: absolute;
+            right: 10px;
+            background: none;
+            border: none;
+            color: #94a3b8;
+            padding: 4px 6px;
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: color 0.25s ease;
+        }
+
+        .toggle-pass-btn:hover {
+            color: var(--lamp-warm);
+        }
+
+        .btn-lamp-login {
+            width: 100%;
+            margin-top: 8px;
+            padding: 11px 16px;
+            border: none;
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 0.95rem;
+            color: #061018;
+            background: linear-gradient(135deg, #22d3ee 0%, #38bdf8 100%);
+            transition: all 0.35s ease;
+            cursor: pointer;
+        }
+
+        body.lamp-lit .btn-lamp-login {
+            color: #1c1917;
+            background: linear-gradient(135deg, #fde047 0%, #fbbf24 100%);
+            box-shadow: 0 0 22px rgba(251, 191, 36, 0.45);
+        }
+
+        .btn-lamp-login:hover {
+            transform: translateY(-1px);
+            filter: brightness(1.05);
+        }
+
+        .alert {
+            font-size: 0.84rem;
+            border-radius: 10px;
+            padding: 10px 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="login-stage">
+    <!-- LAMPU FOKUS -->
+    <div class="lamp-assembly" id="lampToggleTrigger" title="Klik untuk menyalakan / mematikan lampu atau fokus ke input">
+        <svg class="lamp-svg" viewBox="0 0 180 120" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+                <linearGradient id="lampBeamGrad" x1="0.5" y1="0" x2="0.5" y2="1">
+                    <stop offset="0%" stop-color="#ffe082" stop-opacity="0.65" />
+                    <stop offset="65%" stop-color="#ffd166" stop-opacity="0.18" />
+                    <stop offset="100%" stop-color="#ffd166" stop-opacity="0" />
+                </linearGradient>
+            </defs>
+
+            <!-- Sorotan cahaya ke arah form -->
+            <polygon class="lamp-light-cone" points="62,66 118,66 168,120 12,120" />
+
+            <!-- Tiang lampu -->
+            <line class="lamp-stand" x1="90" y1="12" x2="90" y2="30" stroke-width="4" stroke-linecap="round" />
+
+            <!-- Bohlam -->
+            <circle class="lamp-bulb" cx="90" cy="64" r="11" />
+
+            <!-- Kap lampu -->
+            <path class="lamp-shade" d="M56,64 C56,40 70,28 90,28 C110,28 124,40 124,64 Z" />
+        </svg>
+        <span class="lamp-status-pill" id="lampStatusLabel">
+            <i class="bi bi-lightbulb me-1"></i> Focus input to light up
+        </span>
+    </div>
+
+    <!-- KARTU LOGIN -->
+    <div class="lamp-card" id="lampCard">
+        <div class="brand-title">
+            <i class="bi bi-kanban-fill text-info" id="brandIcon"></i>
+            <span>IT Task Center</span>
+        </div>
+        <div class="brand-subtitle">Silakan masuk untuk mengelola task, asset & incident</div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        <form method="POST" action="{{ url_for('login') }}" id="loginForm">
+            <div class="mb-3">
+                <label for="usernameInput" class="form-label">Username</label>
+                <div class="input-lamp-group">
+                    <i class="bi bi-person-fill input-lamp-icon"></i>
+                    <input
+                        type="text"
+                        id="usernameInput"
+                        name="username"
+                        class="form-control-lamp lamp-focus-input"
+                        placeholder="Masukkan username"
+                        autocomplete="username"
+                        required
+                    >
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label for="passwordInput" class="form-label">Password</label>
+                <div class="input-lamp-group">
+                    <i class="bi bi-lock-fill input-lamp-icon"></i>
+                    <input
+                        type="password"
+                        id="passwordInput"
+                        name="password"
+                        class="form-control-lamp lamp-focus-input"
+                        placeholder="Masukkan password"
+                        autocomplete="current-password"
+                        required
+                    >
+                    <button type="button" class="toggle-pass-btn" id="togglePassBtn" title="Tampilkan / Sembunyikan Password">
+                        <i class="bi bi-eye" id="togglePassIcon"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!--Forgot Password-->
+            <button type="submit" class="btn-lamp-login">
+                <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
+            </button>
+        </form>
+
+        <div class="text-center mt-3">
+            <a href="{{ url_for('forgot_password') }}" class="text-decoration-none small text-info">
+                <i class="bi bi-envelope-at me-1"></i> Forgot Password?
+            </a>
+        </div>
+    </div>
+        </form>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    (function () {
+        const body = document.body;
+        const inputs = document.querySelectorAll('.lamp-focus-input');
+        const statusLabel = document.getElementById('lampStatusLabel');
+        const lampTrigger = document.getElementById('lampToggleTrigger');
+        const usernameInput = document.getElementById('usernameInput');
+        const togglePassBtn = document.getElementById('togglePassBtn');
+        const passwordInput = document.getElementById('passwordInput');
+        const togglePassIcon = document.getElementById('togglePassIcon');
+
+        let manualLampOverride = null;
+
+        function syncLampState() {
+            const anyFocused = Array.from(inputs).some(el => document.activeElement === el);
+            const anyFilled = Array.from(inputs).some(el => el.value.trim().length > 0);
+            const isLit = manualLampOverride !== null ? manualLampOverride : (anyFocused || anyFilled);
+
+            body.classList.toggle('lamp-lit', isLit);
+            if (statusLabel) {
+                statusLabel.innerHTML = isLit
+                    ? '<i class="bi bi-lightbulb-fill me-1"></i> Lamp ON • Ready to sign in'
+                    : '<i class="bi bi-lightbulb me-1"></i> Focus input to light up';
+            }
+        }
+
+        inputs.forEach(input => {
+            input.addEventListener('focus', () => {
+                manualLampOverride = null;
+                syncLampState();
+            });
+            input.addEventListener('blur', () => {
+                setTimeout(syncLampState, 60);
+            });
+            input.addEventListener('input', syncLampState);
+        });
+
+        if (lampTrigger) {
+            lampTrigger.addEventListener('click', () => {
+                const currentlyLit = body.classList.contains('lamp-lit');
+                manualLampOverride = !currentlyLit;
+                syncLampState();
+                if (manualLampOverride && usernameInput && document.activeElement !== passwordInput) {
+                    usernameInput.focus();
+                }
+            });
+        }
+
+        if (togglePassBtn && passwordInput && togglePassIcon) {
+            togglePassBtn.addEventListener('click', () => {
+                const isPwd = passwordInput.type === 'password';
+                passwordInput.type = isPwd ? 'text' : 'password';
+                togglePassIcon.classList.toggle('bi-eye', !isPwd);
+                togglePassIcon.classList.toggle('bi-eye-slash', isPwd);
+                passwordInput.focus();
+            });
+        }
+
+        syncLampState();
+    })();
+</script>
+</body>
+</html>

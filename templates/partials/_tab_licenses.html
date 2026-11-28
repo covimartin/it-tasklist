@@ -1,0 +1,239 @@
+<div class="row g-3 mb-3">
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold">Total Lisensi & Kontrak</div>
+                <div class="fs-4 fw-bold text-dark">{{ license_items|length }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold">Expiring Soon (≤ 30 Hari)</div>
+                <div class="fs-4 fw-bold text-warning">{{ lic_expiring_count }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-danger">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold">Expired / Kedaluwarsa</div>
+                <div class="fs-4 fw-bold text-danger">{{ lic_expired_count }}</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="fw-bold text-dark fs-5"><i class="bi bi-patch-check-fill text-info me-2"></i> Daftar Lisensi, SSL, Domain & Kontrak Vendor</span>
+        {% if role == 'super_admin' %}
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addLicenseModal">+ Tambah Lisensi / Kontrak</button>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Kode</th>
+                    <th>Tipe</th>
+                    <th>Nama Lisensi / Kontrak</th>
+                    <th>Vendor</th>
+                    <th>Key / Ref & Qty</th>
+                    <th>Berlaku s/d</th>
+                    <th>Status Masa Berlaku</th>
+                    <th>PIC</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for lic in license_items %}
+                {% set lic_st, lic_badge, lic_note = lic.get_expiry_status() %}
+                <tr>
+                    <td class="fw-bold">{{ lic.code }}</td>
+                    <td><span class="badge bg-secondary">{{ lic.item_type }}</span></td>
+                    <td>
+                        <div class="fw-bold text-dark">{{ lic.name }}</div>
+                        {% if lic.remarks %}<div class="small text-muted">{{ lic.remarks }}</div>{% endif %}
+                    </td>
+                    <td>{{ lic.vendor }}</td>
+                    <td class="small"><code>{{ lic.license_key_ref or '-' }}</code><br><span class="text-muted">{{ lic.seats_qty or '-' }}</span></td>
+                    <td class="fw-bold">{{ lic.expiry_date }}</td>
+                    <td>
+                        <span class="badge bg-{{ lic_badge }} {% if lic_badge == 'warning' %}text-dark{% endif %}">{{ lic_st }}</span>
+                        <div class="small text-muted mt-1">{{ lic_note }}</div>
+                    </td>
+                    <td>{{ lic.pic }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            {% if role == 'super_admin' %}
+                            <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#renewLicModal{{ lic.id }}" title="Perpanjang / Renew">
+                                <i class="bi bi-arrow-repeat"></i> Renew
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editLicModal{{ lic.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            <a href="{{ url_for('delete_license', lic_id=lic.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus {{ lic.code }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada data lisensi atau kontrak vendor.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if role == 'super_admin' %}
+<div class="modal fade" id="addLicenseModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('add_license') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Lisensi, SSL atau Kontrak Vendor ({{ next_lic_code }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Tipe Item</label>
+                        <select name="item_type" class="form-select">
+                            <option value="Software License">Software License</option>
+                            <option value="SSL / Domain">SSL / Domain</option>
+                            <option value="Hardware Warranty">Hardware Warranty</option>
+                            <option value="ISP / Vendor Contract">ISP / Vendor Contract</option>
+                        </select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label">Nama Lisensi / Kontrak</label>
+                        <input type="text" name="name" class="form-control" placeholder="Contoh: Fortigate UTM Bundle / Microsoft 365 Business" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Vendor / Principal</label>
+                        <input type="text" name="vendor" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Serial / Contract Ref</label>
+                        <input type="text" name="license_key_ref" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Seats / Kapasitas</label>
+                        <input type="text" name="seats_qty" value="1 Unit" class="form-control">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Tanggal Mulai</label>
+                        <input type="date" name="start_date" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Tanggal Kedaluwarsa</label>
+                        <input type="date" name="expiry_date" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">PIC</label>
+                        <input type="text" name="pic" value="{{ username }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="remarks" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Lisensi</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for lic in license_items %}
+<div class="modal fade" id="renewLicModal{{ lic.id }}" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('renew_license', lic_id=lic.id) }}" class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h6 class="modal-title fw-bold">Perpanjang {{ lic.code }}</h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">Tanggal Kedaluwarsa Baru</label>
+                    <input type="date" name="new_expiry_date" class="form-control form-control-sm" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">Catatan Renewal</label>
+                    <input type="text" name="remarks" value="{{ lic.remarks or '' }}" class="form-control form-control-sm">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success btn-sm w-100">Simpan Perpanjangan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="editLicModal{{ lic.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('edit_license', lic_id=lic.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit {{ lic.code }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Tipe Item</label>
+                        <select name="item_type" class="form-select">
+                            {% for itype in ['Software License', 'SSL / Domain', 'Hardware Warranty', 'ISP / Vendor Contract'] %}
+                            <option value="{{ itype }}" {% if lic.item_type == itype %}selected{% endif %}>{{ itype }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label">Nama Lisensi / Kontrak</label>
+                        <input type="text" name="name" value="{{ lic.name }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Vendor</label>
+                        <input type="text" name="vendor" value="{{ lic.vendor }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Serial / Ref</label>
+                        <input type="text" name="license_key_ref" value="{{ lic.license_key_ref or '' }}" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Seats / Qty</label>
+                        <input type="text" name="seats_qty" value="{{ lic.seats_qty or '' }}" class="form-control">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Tanggal Mulai</label>
+                        <input type="date" name="start_date" value="{{ lic.start_date }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Tanggal Kedaluwarsa</label>
+                        <input type="date" name="expiry_date" value="{{ lic.expiry_date }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">PIC</label>
+                        <input type="text" name="pic" value="{{ lic.pic }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="remarks" value="{{ lic.remarks or '' }}" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}

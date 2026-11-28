@@ -1,0 +1,53 @@
+<div class="notes-workspace">
+    <div class="notes-explorer" id="notesExplorerPane">
+        <div class="p-3 border-bottom d-flex justify-content-between align-items-center bg-white">
+            <span class="fw-bold small text-uppercase text-secondary"><i class="bi bi-files me-1"></i> File Explorer</span>
+            <button type="button" class="btn btn-primary btn-sm py-0 px-2" onclick="createNewNoteFile()" title="Catatan Baru (+)">
+                <i class="bi bi-plus-lg"></i> Baru
+            </button>
+        </div>
+        <div class="p-2 border-bottom bg-white">
+            <input type="text" id="notesSearchInput" class="form-control form-control-sm" placeholder="Cari file catatan..." oninput="renderNotesExplorer()">
+        </div>
+        <div class="flex-grow-1 overflow-auto" id="notesFileList"></div>
+    </div>
+
+    <div class="flex-grow-1 d-flex flex-column min-w-0">
+        <div class="d-flex align-items-center bg-light border-bottom">
+            <button type="button" class="btn btn-sm btn-light border-end rounded-0 px-2 py-2" onclick="toggleNotesExplorer()" title="Toggle File Explorer">
+                <i class="bi bi-layout-sidebar"></i>
+            </button>
+            <div class="notes-tab-bar flex-grow-1 border-bottom-0" id="notesTabBar"></div>
+        </div>
+
+        <div class="px-3 py-2 bg-white border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <input type="text" id="activeNoteTitleInput" class="form-control form-control-sm fw-bold" style="width: 280px;" placeholder="Nama file..." onchange="renameActiveNoteFromInput()">
+                <span class="badge bg-light text-secondary border" id="noteSaveStatusBadge">Tersimpan</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" class="btn btn-outline-secondary active" id="btnModeEdit" onclick="setNoteViewMode('edit')"><i class="bi bi-pencil"></i> Edit</button>
+                    <button type="button" class="btn btn-outline-secondary" id="btnModeSplit" onclick="setNoteViewMode('split')"><i class="bi bi-layout-split"></i> Split</button>
+                    <button type="button" class="btn btn-outline-secondary" id="btnModePreview" onclick="setNoteViewMode('preview')"><i class="bi bi-eye"></i> Preview</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-success" onclick="downloadActiveNote()"><i class="bi bi-download"></i> Download</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" onclick="deleteActiveNote()"><i class="bi bi-trash"></i></button>
+            </div>
+        </div>
+
+        <div class="row g-0 flex-grow-1 bg-white" id="notesEditorContainer">
+            <div class="col-12" id="noteEditCol">
+                <textarea id="noteContentTextarea" class="notes-editor-textarea" placeholder="Tulis SOP, konfigurasi jaringan, atau catatan teknis IT di sini..." oninput="handleNoteInput()"></textarea>
+            </div>
+            <div class="col-6 border-start d-none" id="notePreviewCol">
+                <div id="notePreviewRender" class="notes-preview-pane"></div>
+            </div>
+        </div>
+
+        <div class="px-3 py-1 bg-light border-top d-flex justify-content-between align-items-center small text-muted">
+            <span id="noteStatsText">0 kata | 0 karakter</span>
+            <span id="noteMetaText">-</span>
+        </div>
+    </div>
+</div>

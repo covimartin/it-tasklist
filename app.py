@@ -1,0 +1,118 @@
+import os
+import threading
+import time
+from datetime import datetime
+from flask import Flask
+from extensions import db
+from init_db import init_database
+from models import DeviceMonitor, MENU_PERMISSION_SCHEMA
+from routes import register_blueprints
+from utils import (
+    dispatch_proactive_alert, get_alert_settings, get_current_user,
+    has_perm, probe_tcp_host, run_daily_digest_check
+)
+
+app = Flask(__name__)
+app.secret_key = 'rahasia_super_aman_ganti_dengan_random_key'
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///it_tasks.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+# Konfigurasi SMTP Email untuk Lupa Password (Khusus Super Admin)
+app.config['MAIL_SERVER'] = 'smtp.gmail.com'
+app.config['MAIL_PORT'] = 587
+app.config['MAIL_USE_TLS'] = True
+app.config['MAIL_USERNAME'] = 'email_pengirim@gmail.com'
+app.config['MAIL_PASSWORD'] = 'app_password_16_karakter'
+app.config['MAIL_DEFAULT_SENDER'] = 'email_pengirim@gmail.com'
+
+db.init_app(app)
+init_database(app)
+register_blueprints(app)
+
+
+@app.context_processor
+def inject_permission_helpers():
+    u = get_current_user()
+    return {
+        'has_perm': has_perm,
+        'user_perms': u.get_permissions_dict() if u else {},
+        'menu_perm_schema': MENU_PERMISSION_SCHEMA,
+    }
+
+
+# Kompatibilitas endpoint lama agar template HTML existing tetap berjalan tanpa ubah url_for()
+@app.endpoint('login')
+def _ep_login():
+    pass
+
+
+def _register_legacy_aliases(flask_app):
+    rules_to_add = []
+    for rule in list(flask_app.url_map.iter_rules()):
+        if '.' in rule.endpoint:
+            short_name = rule.endpoint.split('.', 1)[1]
+            if short_name not in flask_app.view_functions:
+                view_fn = flask_app.view_functions[rule.endpoint]
+                methods = [m for m in rule.methods if m not in ('HEAD', 'OPTIONS')]
+                rules_to_add.append((rule.rule, short_name, view_fn, methods))
+    for url_rule, endpoint_name, view_fn, methods in rules_to_add:
+        flask_app.add_url_rule(url_rule, endpoint=endpoint_name, view_func=view_fn, methods=methods)
+
+
+del app.view_functions['login']
+_register_legacy_aliases(app)
+
+
+def _start_proactive_alert_worker(flask_app):
+    """Worker latar belakang untuk mengecek Live Uptime Monitor & Daily Digest secara otomatis."""
+    if os.environ.get('WERKZEUG_RUN_MAIN') != 'true' and flask_app.debug:
+        return
+
+    def _worker_loop():
+        time.sleep(12)
+        while True:
+            sleep_sec = 300
+            try:
+                with flask_app.app_context():
+                    cfg = get_alert_settings()
+                    sleep_sec = max(int(cfg.get('bg_interval_sec', 300)), 60)
+
+                    transitions = []
+                    for mon in DeviceMonitor.query.all():
+                        prev_st = mon.last_status
+                        new_st, lat = probe_tcp_host(mon.host_ip, mon.check_port, timeout_sec=1.5)
+                        mon.last_status = new_st
+                        mon.latency_ms = lat
+                        mon.last_checked = datetime.now()
+                        if prev_st != new_st:
+                            transitions.append((mon.name, mon.host_ip, mon.check_port, mon.device_role, prev_st, new_st, lat))
+                    db.session.commit()
+
+                    for m_name, m_ip, m_port, m_role, prev_st, new_st, lat in transitions:
+                        if new_st == 'OFFLINE':
+                            dispatch_proactive_alert(
+                                'uptime',
+                                f"HOST DOWN / OFFLINE: {m_name}",
+                                [f"Target: {m_ip}:{m_port}", f"Role: {m_role}", f"Status: {prev_st} -> OFFLINE"]
+                            )
+                        elif new_st == 'ONLINE' and prev_st == 'OFFLINE':
+                            dispatch_proactive_alert(
+                                'uptime',
+                                f"HOST RECOVERED / ONLINE: {m_name}",
+                                [f"Target: {m_ip}:{m_port}", f"Role: {m_role}", f"Latency: {lat} ms (Pulih dari OFFLINE)"]
+                            )
+
+                    run_daily_digest_check(force=False)
+            except Exception:
+                pass
+            time.sleep(sleep_sec)
+
+    t = threading.Thread(target=_worker_loop, daemon=True, name='ProactiveAlertWorker')
+    t.start()
+
+
+_start_proactive_alert_worker(app)
+
+
+if __name__ == '__main__':
+    app.run(debug=True, port=9090)

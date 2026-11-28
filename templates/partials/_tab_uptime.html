@@ -1,0 +1,107 @@
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <span class="fw-bold text-dark fs-5"><i class="bi bi-activity text-info me-2"></i> Live Network & Server Uptime Monitor</span>
+            <div class="small text-muted">Cek konektivitas TCP Port & Latency perangkat infrastruktur secara langsung dari server aplikasi.</div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="{{ url_for('ping_all_monitors') }}" class="btn btn-info text-white btn-sm">
+                <i class="bi bi-arrow-repeat me-1"></i> Ping Semua Host Sekarang
+            </a>
+            {% if role in ['super_admin', 'admin'] %}
+            <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addMonitorModal">+ Tambah Host Monitor</button>
+            {% endif %}
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>No</th>
+                    <th>Nama Perangkat / Layanan</th>
+                    <th>Role</th>
+                    <th>Host / IP Address</th>
+                    <th>TCP Port</th>
+                    <th>Status</th>
+                    <th>Latency</th>
+                    <th>Terakhir Dicek</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mon in monitors %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td class="fw-bold text-dark">{{ mon.name }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ mon.device_role }}</span></td>
+                    <td><code>{{ mon.host_ip }}</code></td>
+                    <td><code>{{ mon.check_port }}</code></td>
+                    <td>
+                        {% if mon.last_status == 'ONLINE' %}
+                        <span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>ONLINE</span>
+                        {% elif mon.last_status == 'OFFLINE' %}
+                        <span class="badge bg-danger"><i class="bi bi-x-circle-fill me-1"></i>OFFLINE</span>
+                        {% else %}
+                        <span class="badge bg-secondary">UNKNOWN</span>
+                        {% endif %}
+                    </td>
+                    <td>{% if mon.latency_ms is not none %}<strong>{{ mon.latency_ms }} ms</strong>{% else %}<span class="text-muted">-</span>{% endif %}</td>
+                    <td class="small text-muted">{{ mon.last_checked.strftime('%Y-%m-%d %H:%M:%S') if mon.last_checked else 'Belum dicek' }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            <a href="{{ url_for('ping_monitor', mon_id=mon.id) }}" class="btn btn-sm btn-outline-info" title="Ping / Cek Sekarang"><i class="bi bi-broadcast"></i></a>
+                            {% if role == 'super_admin' %}
+                            <a href="{{ url_for('delete_monitor', mon_id=mon.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus host monitor {{ mon.name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada target host monitor.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if role in ['super_admin', 'admin'] %}
+<div class="modal fade" id="addMonitorModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('add_monitor') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Target Host Uptime Monitor</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Nama Perangkat / Server</label>
+                    <input type="text" name="name" class="form-control" placeholder="Contoh: Mikrotik Core Router / Server PMS" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-8">
+                        <label class="form-label">IP Address / Domain</label>
+                        <input type="text" name="host_ip" class="form-control" placeholder="192.168.1.1" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">TCP Port</label>
+                        <input type="number" name="check_port" value="80" min="1" max="65535" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Kategori Role</label>
+                    <select name="device_role" class="form-select">
+                        <option value="Core Network">Core Network</option>
+                        <option value="Application Server">Application Server</option>
+                        <option value="Internet Gateway">Internet Gateway</option>
+                        <option value="CCTV / NVR">CCTV / NVR</option>
+                        <option value="Access Point / Switch">Access Point / Switch</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan & Tes Koneksi</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}

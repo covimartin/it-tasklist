@@ -1,0 +1,1229 @@
+{% set can_add_asset = has_perm('all_assets', 'add') or has_perm('hardware', 'add') or has_perm('software', 'add') %}
+{% set can_edit_asset = has_perm('all_assets', 'edit') or has_perm('hardware', 'edit') or has_perm('software', 'edit') %}
+{% set can_del_asset = has_perm('all_assets', 'delete') or has_perm('hardware', 'delete') or has_perm('software', 'delete') %}
+
+<ul class="nav nav-pills mb-3 no-print gap-2">
+    <li class="nav-item">
+        <a class="nav-link {% if hw_view == 'assets' %}active{% endif %}" href="{{ url_for('dashboard', tab='hardware', hw_view='assets', hw_section=selected_hw_section, hw_cat=selected_hw_cat) }}">
+            <i class="bi bi-pc-display me-1"></i> Daftar Aset 360° ({{ hardware_items|length }})
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if hw_view == 'topology' %}active{% endif %}" href="{{ url_for('dashboard', tab='hardware', hw_view='topology') }}">
+            <i class="bi bi-diagram-3-fill me-1"></i> Network Topology Studio
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if hw_view == 'ipam' %}active{% endif %}" href="{{ url_for('dashboard', tab='hardware', hw_view='ipam', ipam_subnet=ipam_subnet) }}">
+            <i class="bi bi-grid-3x3-gap-fill me-1"></i> IPAM Subnet Grid
+        </a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if hw_view == 'spareparts' %}active{% endif %}" href="{{ url_for('dashboard', tab='hardware', hw_view='spareparts') }}">
+            <i class="bi bi-box-seam-fill me-1"></i> Stok Sparepart & Consumables
+            {% if low_stock_count > 0 %}<span class="badge bg-danger ms-1">{{ low_stock_count }} Low</span>{% endif %}
+        </a>
+    </li>
+</ul>
+
+{% if hw_view == 'topology' %}
+    <!-- ===================================================================== -->
+    <!-- 1. NETWORK TOPOLOGY DIAGRAM STUDIO (FREE DRAW.IO EMBED + PRINT PDF)    -->
+    <!-- ===================================================================== -->
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2 no-print">
+            <div>
+                <span class="fw-bold text-dark fs-5">
+                    <i class="bi bi-diagram-3-fill text-primary me-2"></i> Network Topology Diagram Studio
+                </span>
+                <div class="small text-muted">
+                    Kanvas visual gratis tanpa login akun • Library ikon jaringan lengkap (Router, Switch, Firewall, AP, Server, Cloud) • Tersimpan langsung di database lokal.
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                {% if has_perm('topology', 'add') %}
+                <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addTopologyModal">
+                    <i class="bi bi-plus-lg me-1"></i> Kanvas Baru
+                </button>
+                {% endif %}
+                {% if active_diagram %}
+                <button type="button" class="btn btn-outline-dark btn-sm" onclick="openTopologyPrintPreview()">
+                    <i class="bi bi-printer-fill me-1"></i> Print Preview / Print PDF
+                </button>
+                {% if has_perm('topology', 'edit') %}
+                <button type="button" class="btn btn-success btn-sm" id="btnSaveTopoHeader" onclick="triggerTopologySave()">
+                    <i class="bi bi-cloud-check-fill me-1"></i> Simpan ke Database
+                </button>
+                {% endif %}
+                {% if has_perm('topology', 'delete') %}
+                <a href="{{ url_for('delete_topology_diagram', diag_id=active_diagram.id) }}" class="btn btn-outline-danger btn-sm" onclick="return confirm('Hapus diagram topologi {{ active_diagram.title }}?')" title="Hapus Diagram">
+                    <i class="bi bi-trash-fill"></i>
+                </a>
+                {% endif %}
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card-body">
+            <!-- Toolbar Pemilih Diagram & Edit Judul -->
+            <div class="row g-2 align-items-center mb-3 no-print">
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold text-muted mb-1">Pilih Dokumen Topologi Jaringan:</label>
+                    <select class="form-select form-select-sm" onchange="if(this.value) window.location.href=this.value;">
+                        {% for d in topology_diagrams %}
+                        <option value="{{ url_for('dashboard', tab='hardware', hw_view='topology', diag_id=d.id) }}" {% if active_diagram and active_diagram.id == d.id %}selected{% endif %}>
+                            {{ d.title }} (Update: {{ d.updated_at.strftime('%Y-%m-%d %H:%M') if d.updated_at else '-' }})
+                        </option>
+                        {% else %}
+                        <option value="">-- Belum ada kanvas diagram tersimpan --</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% if active_diagram %}
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold text-muted mb-1">Judul Diagram (Untuk Header Print):</label>
+                    <input type="text" id="topoTitleInput" class="form-control form-control-sm" value="{{ active_diagram.title }}" {% if not has_perm('topology', 'edit') %}readonly{% endif %}>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-muted mb-1">Status Penyimpanan:</label>
+                    <div class="small pt-1" id="topoSaveStatus">
+                        <span class="badge bg-light text-dark border">
+                            Terakhir disimpan: {{ active_diagram.updated_at.strftime('%Y-%m-%d %H:%M') if active_diagram.updated_at else '-' }} ({{ active_diagram.updated_by }})
+                        </span>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if active_diagram %}
+            <!-- Kanvas Interaktif Draw.io (embed.diagrams.net - Free & No Login) -->
+            <div class="border rounded overflow-hidden shadow-sm position-relative no-print" style="height: 680px; background: #f8fafc;">
+                <iframe
+                    id="drawioTopologyFrame"
+                    src="https://embed.diagrams.net/?embed=1&ui=kennedy&spin=1&proto=json&saveAndExit=0&noSaveBtn=0&noExitBtn=1&libraries=1"
+                    style="width: 100%; height: 100%; border: 0;"
+                    allow="clipboard-read; clipboard-write">
+                </iframe>
+            </div>
+
+            <textarea id="initialTopoXml" class="d-none">{{ active_diagram.xml_data or '' }}</textarea>
+            <div id="storedTopoSvg" class="d-none">{{ active_diagram.preview_svg|safe if active_diagram.preview_svg else '' }}</div>
+
+            <div class="alert alert-light border small mt-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2 no-print">
+                <div>
+                    <i class="bi bi-lightbulb-fill text-warning me-1"></i>
+                    <strong>Tips Cepat:</strong> Klik <strong>More Shapes...</strong> di pojok kiri bawah kanvas untuk mengaktifkan ikon <em>Cisco, Network, Rack, Server,</em> dan <em>Cabinet</em>. Gunakan menu <strong>File → Export as → PDF</strong> atau klik tombol <strong>Print Preview / Print PDF</strong> di kanan atas.
+                </div>
+                <span class="text-muted">Shortcut Simpan: <code>Ctrl + S</code> di dalam kanvas</span>
+            </div>
+            {% else %}
+            <div class="text-center py-5 bg-light rounded border">
+                <i class="bi bi-diagram-3 text-primary" style="font-size: 2.8rem;"></i>
+                <h6 class="fw-bold mt-3">Belum Ada Kanvas Topologi Jaringan</h6>
+                <p class="text-muted small mb-3">Buat kanvas pertama Anda untuk menggambar arsitektur jaringan (ISP, Firewall, Core Switch, VLAN, Access Point, Server) dan mencetaknya ke PDF.</p>
+                {% if has_perm('topology', 'add') %}
+                <button type="button" class="btn btn-primary btn-sm px-3" data-bs-toggle="modal" data-bs-target="#addTopologyModal">
+                    <i class="bi bi-plus-lg me-1"></i> Buat Kanvas Topologi Pertama
+                </button>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 2. AUTO-TREE HIERARKI UPLINK PERANGKAT (DARI DATA INVENTARIS ASET)    -->
+    <!-- ===================================================================== -->
+    <div class="card shadow-sm border-0 mb-4 no-print">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+            <div>
+                <span class="fw-bold text-dark fs-6"><i class="bi bi-hdd-network-fill text-info me-2"></i> Referensi Otomatis: Hierarki Koneksi Uplink Perangkat</span>
+                <div class="small text-muted">Menampilkan relasi <code>Parent Device → Uplink Port → Child Device</code> berdasarkan data di menu Assets.</div>
+            </div>
+        </div>
+        <div class="card-body">
+            {% macro render_topo_node(node) %}
+            <div class="p-2 border rounded bg-light mb-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div>
+                    <span class="badge bg-dark">{{ node.get_display_tag() }}</span>
+                    <span class="badge bg-secondary">{{ node.category }}</span>
+                    <strong class="text-dark ms-1">{{ node.hostname }}</strong>
+                    <code class="ms-1">{{ node.ip_address }}</code>
+                    <span class="small text-muted ms-2"><i class="bi bi-geo-alt"></i> {{ node.location }}</span>
+                    {% if node.uplink_port %}
+                    <span class="badge bg-info text-dark ms-2"><i class="bi bi-ethernet me-1"></i>Uplink: {{ node.uplink_port }}</span>
+                    {% endif %}
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-bs-toggle="modal" data-bs-target="#asset360Modal{{ node.id }}">
+                    Profil 360°
+                </button>
+            </div>
+            {% if node.children %}
+            <div class="topo-node">
+                {% for child in node.children %}
+                    {{ render_topo_node(child) }}
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% endmacro %}
+
+            {% for root_dev in root_topology_devices %}
+                {{ render_topo_node(root_dev) }}
+            {% else %}
+                <div class="text-center text-muted py-3 small">Belum ada perangkat di inventaris yang memiliki relasi <em>Parent Uplink Device</em>.</div>
+            {% endfor %}
+        </div>
+    </div>
+
+    {% if has_perm('topology', 'add') %}
+    <div class="modal fade" id="addTopologyModal" tabindex="-1">
+        <div class="modal-dialog">
+            <form method="POST" action="{{ url_for('add_topology_diagram') }}" class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-diagram-3-fill text-primary me-1"></i> Buat Kanvas Topologi Jaringan</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Judul Topologi</label>
+                        <input type="text" name="title" class="form-control" placeholder="Contoh: Core Network & VLAN Topology - Gedung Utama" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Keterangan / Lokasi (Opsional)</label>
+                        <input type="text" name="description" class="form-control" placeholder="Contoh: Ruang Server Lt. 1 - ISP Redundancy & Distribution Switch">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-primary btn-sm px-3">Buka Kanvas Editor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if active_diagram %}
+    <div class="modal fade" id="topologyPrintPreviewModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white py-2">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-printer-fill text-info me-2"></i> Print Preview — Network Topology</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-secondary bg-opacity-10 p-4">
+                    <div id="printableTopologySheet" class="bg-white p-4 mx-auto shadow-sm border" style="max-width: 1050px;">
+                        <div class="d-flex justify-content-between align-items-start border-bottom border-2 border-dark pb-2 mb-3">
+                            <div>
+                                <div class="text-uppercase small fw-bold text-muted">IT Infrastructure Documentation</div>
+                                <h4 class="fw-bold mb-0 text-dark" id="printSheetTitle">{{ active_diagram.title }}</h4>
+                                {% if active_diagram.description %}
+                                <div class="small text-secondary mt-1">{{ active_diagram.description }}</div>
+                                {% endif %}
+                            </div>
+                            <div class="text-end small text-muted">
+                                <div><strong>Dicetak oleh:</strong> {{ username }}</div>
+                                <div id="printSheetDate"></div>
+                            </div>
+                        </div>
+                        <div id="printDiagramRenderArea" class="text-center py-3" style="min-height: 360px;">
+                            <div class="text-muted py-5"><span class="spinner-border spinner-border-sm me-2"></span>Menyiapkan pratinjau vektor resolusi tinggi...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+                    <button type="button" class="btn btn-primary btn-sm px-3" onclick="executeTopologyPrint()">
+                        <i class="bi bi-file-earmark-pdf-fill me-1"></i> Print / Save as PDF
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function() {
+        const iframe = document.getElementById('drawioTopologyFrame');
+        if (!iframe) return;
+
+        const saveUrl = "{{ url_for('save_topology_diagram', diag_id=active_diagram.id) }}";
+        const initialXmlEl = document.getElementById('initialTopoXml');
+        const statusEl = document.getElementById('topoSaveStatus');
+        const titleInput = document.getElementById('topoTitleInput');
+        let latestXml = initialXmlEl ? initialXmlEl.value : '';
+        let latestSvgDataUri = '';
+        let pendingAction = null;
+
+        function setStatusBadge(html) {
+            if (statusEl) statusEl.innerHTML = html;
+        }
+
+        function postToDrawio(payload) {
+            if (iframe && iframe.contentWindow) {
+                iframe.contentWindow.postMessage(JSON.stringify(payload), '*');
+            }
+        }
+
+        window.addEventListener('message', function(evt) {
+            if (!evt.data || typeof evt.data !== 'string') return;
+            let msg;
+            try {
+                msg = JSON.parse(evt.data);
+            } catch (e) {
+                return;
+            }
+
+            if (msg.event === 'init') {
+                postToDrawio({
+                    action: 'load',
+                    autosave: 1,
+                    xml: latestXml || ''
+                });
+            } else if (msg.event === 'autosave') {
+                latestXml = msg.xml || '';
+                setStatusBadge('<span class="badge bg-warning text-dark">Perubahan belum disimpan ke DB (Klik Simpan)</span>');
+            } else if (msg.event === 'save') {
+                latestXml = msg.xml || '';
+                pendingAction = 'save';
+                postToDrawio({
+                    action: 'export',
+                    format: 'svg',
+                    spin: 'Menyimpan...'
+                });
+            } else if (msg.event === 'export') {
+                if (msg.format === 'svg' && msg.data) {
+                    latestSvgDataUri = msg.data;
+                }
+                if (pendingAction === 'print') {
+                    pendingAction = null;
+                    renderPrintPreviewContent(latestSvgDataUri);
+                } else {
+                    pendingAction = null;
+                    persistTopologyToServer(latestXml, latestSvgDataUri);
+                }
+            }
+        });
+
+        window.triggerTopologySave = function() {
+            setStatusBadge('<span class="badge bg-info text-dark">Menyimpan ke database...</span>');
+            pendingAction = 'save';
+            postToDrawio({ action: 'save' });
+        };
+
+        function persistTopologyToServer(xmlStr, svgUri) {
+            const titleVal = titleInput ? titleInput.value.trim() : "{{ active_diagram.title }}";
+            fetch(saveUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: titleVal,
+                    xml_data: xmlStr,
+                    preview_svg: svgUri
+                })
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.ok) {
+                    setStatusBadge(
+                        '<span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Tersimpan: ' +
+                        res.updated_at + ' (' + res.updated_by + ')</span>'
+                    );
+                } else {
+                    setStatusBadge('<span class="badge bg-danger">Gagal menyimpan (Cek hak akses)</span>');
+                }
+            })
+            .catch(() => {
+                setStatusBadge('<span class="badge bg-danger">Koneksi gagal saat menyimpan</span>');
+            });
+        }
+
+        function renderPrintPreviewContent(svgUri) {
+            const area = document.getElementById('printDiagramRenderArea');
+            const titleTarget = document.getElementById('printSheetTitle');
+            const dateTarget = document.getElementById('printSheetDate');
+            if (titleTarget && titleInput) titleTarget.textContent = titleInput.value.trim() || titleTarget.textContent;
+            if (dateTarget) dateTarget.textContent = 'Tanggal: ' + new Date().toLocaleString('id-ID');
+
+            if (svgUri) {
+                area.innerHTML = '<img src="' + svgUri + '" alt="Network Topology" style="max-width: 100%; height: auto; max-height: 680px;">';
+            } else {
+                area.innerHTML = '<div class="text-muted py-4">Kanvas diagram masih kosong. Silakan gambar topologi terlebih dahulu.</div>';
+            }
+        }
+
+        window.openTopologyPrintPreview = function() {
+            const modalEl = document.getElementById('topologyPrintPreviewModal');
+            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            modal.show();
+            pendingAction = 'print';
+            postToDrawio({
+                action: 'export',
+                format: 'svg',
+                spin: 'Menyiapkan Print Preview...'
+            });
+        };
+
+        window.executeTopologyPrint = function() {
+            const sheetHtml = document.getElementById('printableTopologySheet').innerHTML;
+            const printWin = window.open('', '_blank', 'width=1150,height=820');
+            if (!printWin) {
+                alert('Pop-up diblokir browser. Izinkan pop-up untuk mencetak PDF.');
+                return;
+            }
+            printWin.document.write(`
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <title>${document.getElementById('printSheetTitle').textContent} - Print PDF</title>
+                    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+                    <style>
+                        @page { size: A4 landscape; margin: 12mm; }
+                        body { background: #fff; font-family: system-ui, -apple-system, sans-serif; }
+                        img { max-width: 100% !important; max-height: 170mm !important; object-fit: contain; }
+                    </style>
+                </head>
+                <body class="p-3">
+                    ${sheetHtml}
+                    <script>
+                        window.onload = function() {
+                            setTimeout(function() { window.print(); }, 350);
+                        };
+                    <\/script>
+                </body>
+                </html>
+            `);
+            printWin.document.close();
+        };
+    })();
+    </script>
+    {% endif %}
+
+{% elif hw_view == 'ipam' %}
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="fw-bold text-dark fs-5">
+                        <i class="bi bi-grid-3x3-gap-fill text-success me-2"></i> IPAM Subnet Map ({{ ipam_data.cidr }})
+                    </span>
+                    {% if ipam_data.subnet_name %}
+                    <span class="badge bg-primary">{{ ipam_data.subnet_name }}</span>
+                    {% endif %}
+                    {% if ipam_data.subnet_vlan %}
+                    <span class="badge bg-info text-dark">VLAN {{ ipam_data.subnet_vlan }}</span>
+                    {% endif %}
+                    {% if ipam_data.subnet_gateway %}
+                    <span class="badge bg-light text-dark border">GW: {{ ipam_data.subnet_gateway }}</span>
+                    {% endif %}
+                </div>
+                <div class="small text-muted mt-1">
+                    Netmask: <code>{{ ipam_data.netmask }}</code> (<code>/{{ ipam_data.prefixlen }}</code>) |
+                    Total Host: <strong>{{ ipam_data.total_hosts }} IP</strong> |
+                    Terpakai: <strong class="text-primary">{{ ipam_data.used_count }} IP</strong> |
+                    Tersedia (Kosong): <strong class="text-success">{{ ipam_data.free_count }} IP</strong>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <!-- Dropdown Multi-Subnet Tersimpan & Auto-Detect -->
+                <select class="form-select form-select-sm" style="min-width: 225px;" onchange="if(this.value) window.location.href=this.value;">
+                    {% if ipam_subnets %}
+                    <optgroup label="Subnet Terdaftar (Multi-Subnet)">
+                        {% for sub in ipam_subnets %}
+                        <option value="{{ url_for('dashboard', tab='hardware', hw_view='ipam', ipam_subnet=sub.cidr) }}" {% if ipam_subnet == sub.cidr %}selected{% endif %}>
+                            {{ sub.name }} ({{ sub.cidr }}){% if sub.vlan %} - VLAN {{ sub.vlan }}{% endif %}
+                        </option>
+                        {% endfor %}
+                    </optgroup>
+                    {% endif %}
+                    {% if detected_cidrs %}
+                    <optgroup label="Terdeteksi dari Aset">
+                        {% for dc in detected_cidrs %}
+                        <option value="{{ url_for('dashboard', tab='hardware', hw_view='ipam', ipam_subnet=dc) }}" {% if ipam_subnet == dc %}selected{% endif %}>
+                            Auto: {{ dc }}
+                        </option>
+                        {% endfor %}
+                    </optgroup>
+                    {% endif %}
+                    {% if not ipam_subnets and not detected_cidrs %}
+                    <option value="">{{ ipam_subnet }}</option>
+                    {% endif %}
+                </select>
+
+                <!-- Input Custom CIDR (/22 s/d /30) -->
+                <form method="GET" action="{{ url_for('dashboard') }}" class="d-flex align-items-center gap-1">
+                    <input type="hidden" name="tab" value="hardware">
+                    <input type="hidden" name="hw_view" value="ipam">
+                    <input type="text" name="ipam_subnet" value="{{ ipam_subnet }}" class="form-control form-control-sm" placeholder="172.22.0.0/23" title="Mendukung CIDR /22 hingga /30" style="width: 155px;">
+                    <button type="submit" class="btn btn-sm btn-primary text-nowrap">Scan CIDR</button>
+                </form>
+
+                {% if has_perm('ipam', 'add') or has_perm('ipam', 'delete') %}
+                <button type="button" class="btn btn-sm btn-outline-dark text-nowrap" data-bs-toggle="modal" data-bs-target="#manageIpamSubnetsModal">
+                    <i class="bi bi-sliders me-1"></i> Kelola Subnet
+                </button>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card-body">
+            <div class="ipam-grid">
+                {% for cell in ipam_data.cells %}
+                <div class="ipam-cell {% if cell.used %}used{% else %}free{% endif %}" {% if cell.used %}style="cursor:pointer;" data-bs-toggle="modal" data-bs-target="#asset360Modal{{ cell.hw_id }}"{% endif %}>
+                    <div class="fw-bold">{{ cell.ip }}</div>
+                    {% if cell.used %}
+                    <div class="text-truncate fw-semibold" title="{{ cell.hostname }}">{{ cell.hostname }}</div>
+                    <div style="font-size: 0.68rem;">VLAN {{ cell.vlan }} • {{ cell.status }}</div>
+                    {% else %}
+                    <div style="font-size: 0.7rem;">Available</div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL KELOLA MULTI-SUBNET IPAM -->
+    <div class="modal fade" id="manageIpamSubnetsModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-diagram-2-fill text-success me-1"></i> Kelola Daftar Subnet IPAM (Multi-Subnet & CIDR)</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    {% if has_perm('ipam', 'add') %}
+                    <form method="POST" action="{{ url_for('add_ipam_subnet') }}" class="row g-2 border-bottom pb-3 mb-3">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Nama Segmen</label>
+                            <input type="text" name="name" class="form-control form-control-sm" placeholder="Contoh: Core / Server" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">CIDR (/22 - /30)</label>
+                            <input type="text" name="cidr" class="form-control form-control-sm" placeholder="172.22.0.0/23" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">VLAN</label>
+                            <input type="text" name="vlan" class="form-control form-control-sm" placeholder="10">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">Gateway</label>
+                            <input type="text" name="gateway" class="form-control form-control-sm" placeholder="172.22.0.1">
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" class="btn btn-success btn-sm w-100"><i class="bi bi-plus-lg"></i> Simpan</button>
+                        </div>
+                        <div class="col-12">
+                            <input type="text" name="description" class="form-control form-control-sm" placeholder="Keterangan segmen jaringan (opsional)...">
+                        </div>
+                    </form>
+                    {% endif %}
+
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Nama Segmen</th>
+                                    <th>CIDR</th>
+                                    <th>VLAN</th>
+                                    <th>Gateway</th>
+                                    <th>Keterangan</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for sub in ipam_subnets %}
+                                <tr>
+                                    <td class="fw-bold">{{ sub.name }}</td>
+                                    <td><code>{{ sub.cidr }}</code></td>
+                                    <td>{{ sub.vlan or '-' }}</td>
+                                    <td><code>{{ sub.gateway or '-' }}</code></td>
+                                    <td class="text-muted">{{ sub.description or '-' }}</td>
+                                    <td class="text-end text-nowrap">
+                                        <a href="{{ url_for('dashboard', tab='hardware', hw_view='ipam', ipam_subnet=sub.cidr) }}" class="btn btn-xs btn-outline-primary py-0 px-2">Buka</a>
+                                        {% if has_perm('ipam', 'delete') %}
+                                        <a href="{{ url_for('delete_ipam_subnet', sub_id=sub.id) }}" class="btn btn-xs btn-outline-danger py-0 px-2" onclick="return confirm('Hapus subnet {{ sub.name }} ({{ sub.cidr }})?');">
+                                            <i class="bi bi-trash"></i>
+                                        </a>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted py-3">Belum ada subnet tersimpan. Tambahkan segmen jaringan Anda di atas.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{% elif hw_view == 'spareparts' %}
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <span class="fw-bold text-dark fs-5"><i class="bi bi-box-seam-fill text-warning me-2"></i> Manajemen Stok Sparepart & Consumables IT</span>
+                <div class="small text-muted">Pantau ketersediaan patchcord, SFP module, adaptor, dan toner agar tidak kehabisan saat darurat.</div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                {% if has_perm('spareparts', 'add') %}
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#manageSparepartCatModal">
+                    <i class="bi bi-tags me-1"></i> Kategori
+                </button>
+                <button type="button" class="btn btn-warning text-dark fw-bold btn-sm" data-bs-toggle="modal" data-bs-target="#addSparepartModal">
+                    + Tambah Sparepart
+                </button>
+                {% endif %}
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-clean mb-0">
+                <thead>
+                    <tr>
+                        <th>Kode SKU</th>
+                        <th>Nama Barang / Sparepart</th>
+                        <th>Kategori</th>
+                        <th class="text-center">Stok Saat Ini</th>
+                        <th class="text-center">Min. Stok</th>
+                        <th>Lokasi Simpan</th>
+                        <th>Keterangan</th>
+                        <th class="text-end text-nowrap">Aksi Stok</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sp in spareparts %}
+                    <tr>
+                        <td class="fw-bold"><code>{{ sp.sku_code }}</code></td>
+                        <td class="fw-bold text-dark">{{ sp.name }}</td>
+                        <td><span class="badge bg-light text-dark border">{{ sp.category }}</span></td>
+                        <td class="text-center">
+                            {% if sp.quantity <= sp.min_stock %}
+                            <span class="badge bg-danger">{{ sp.quantity }} {{ sp.unit }} (LOW)</span>
+                            {% else %}
+                            <span class="badge bg-success">{{ sp.quantity }} {{ sp.unit }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-center small text-muted">{{ sp.min_stock }} {{ sp.unit }}</td>
+                        <td class="small">{{ sp.location or '-' }}</td>
+                        <td class="small text-secondary">{{ sp.remarks or '-' }}</td>
+                        <td class="text-end text-nowrap">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                {% if has_perm('spareparts', 'edit') %}
+                                <form method="POST" action="{{ url_for('adjust_sparepart', sp_id=sp.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="delta" value="1">
+                                    <input type="hidden" name="reason" value="Quick Restock (+1)">
+                                    <button type="submit" class="btn btn-sm btn-outline-success" title="Stok Masuk (+1)"><i class="bi bi-plus-lg"></i></button>
+                                </form>
+                                <form method="POST" action="{{ url_for('adjust_sparepart', sp_id=sp.id) }}" class="d-inline m-0">
+                                    <input type="hidden" name="delta" value="-1">
+                                    <input type="hidden" name="reason" value="Quick Usage (-1)">
+                                    <button type="submit" class="btn btn-sm btn-outline-warning" title="Stok Keluar (-1)" {% if sp.quantity <= 0 %}disabled{% endif %}><i class="bi bi-dash-lg"></i></button>
+                                </form>
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editSparepartModal{{ sp.id }}" title="Edit Detail Sparepart">
+                                    <i class="bi bi-pencil-square"></i>
+                                </button>
+                                {% endif %}
+                                {% if has_perm('spareparts', 'delete') %}
+                                <a href="{{ url_for('delete_sparepart', sp_id=sp.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus sparepart {{ sp.sku_code }} - {{ sp.name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">Belum ada data stok sparepart.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+{% else %}
+    <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="fw-bold text-dark fs-5"><i class="bi bi-pc-display text-info me-2"></i> Assets 360°</span>
+                <form method="GET" action="{{ url_for('dashboard') }}" class="d-flex align-items-center gap-2 flex-wrap">
+                    <input type="hidden" name="tab" value="hardware">
+                    <input type="hidden" name="hw_view" value="assets">
+                    <input type="hidden" name="hw_section" value="{{ selected_hw_section }}">
+                    <input type="hidden" name="hw_cat" value="{{ selected_hw_cat }}">
+                    <input type="text" name="hw_q" value="{{ hw_q }}" class="form-control form-control-sm" placeholder="Cari tag, hostname, IP, S/N..." style="width: 210px;">
+                    <select name="hw_lifecycle" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="All" {% if hw_lifecycle_filter == 'All' %}selected{% endif %}>Semua Status</option>
+                        {% for lst in ['Active', 'Spare', 'In Repair', 'Retired'] %}
+                        <option value="{{ lst }}" {% if hw_lifecycle_filter == lst %}selected{% endif %}>{{ lst }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-search"></i></button>
+                </form>
+            </div>
+            {% if can_add_asset %}
+            <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addHwModal">+ Tambah Aset Baru</button>
+            {% endif %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-clean mb-0">
+                <thead>
+                    <tr>
+                        <th>Asset Tag</th>
+                        <th>Category</th>
+                        <th>Hostname & Specs</th>
+                        <th>IP & VLAN</th>
+                        <th>Location & Uplink</th>
+                        <th>Lifecycle & Warranty</th>
+                        <th class="text-center">360° Links</th>
+                        <th class="text-end text-nowrap">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for hw in hardware_items %}
+                    {% set w_badge, w_label = hw.get_warranty_badge() %}
+                    <tr>
+                        <td class="fw-bold"><code>{{ hw.get_display_tag() }}</code></td>
+                        <td><span class="badge bg-secondary">{{ hw.category }}</span></td>
+                        <td>
+                            <a href="javascript:void(0)" class="fw-bold text-primary text-decoration-none" data-bs-toggle="modal" data-bs-target="#asset360Modal{{ hw.id }}">
+                                {{ hw.hostname }} <i class="bi bi-box-arrow-up-right small"></i>
+                            </a>
+                            <div class="small text-muted">{{ hw.hw_type }}</div>
+                            {% if hw.serial_number %}
+                            <div class="text-muted" style="font-size: 0.72rem;">S/N: <code>{{ hw.serial_number }}</code></div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div><code>{{ hw.ip_address }}</code></div>
+                            <div class="small text-muted">VLAN: {{ hw.vlan }}</div>
+                        </td>
+                        <td class="small">
+                            <div class="fw-semibold">{{ hw.location }}</div>
+                            {% if hw.parent %}
+                            <div class="text-primary" style="font-size: 0.74rem;">
+                                <i class="bi bi-arrow-90deg-up"></i> {{ hw.parent.hostname }} {% if hw.uplink_port %}({{ hw.uplink_port }}){% endif %}
+                            </div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="badge {% if hw.lifecycle_status == 'Active' %}bg-success{% elif hw.lifecycle_status == 'Spare' %}bg-info text-dark{% elif hw.lifecycle_status == 'In Repair' %}bg-warning text-dark{% else %}bg-dark{% endif %}">
+                                {{ hw.lifecycle_status }}
+                            </span>
+                            <div class="mt-1">
+                                <span class="badge bg-{{ w_badge }} {% if w_badge == 'warning' %}text-dark{% endif %}" style="font-size: 0.7rem;">{{ w_label }}</span>
+                            </div>
+                        </td>
+                        <td class="text-center text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" data-bs-toggle="modal" data-bs-target="#asset360Modal{{ hw.id }}" title="Buka Profil 360° Aset">
+                                <i class="bi bi-layers"></i>
+                                <span class="badge bg-danger rounded-pill">{{ hw.incidents|length }}</span>
+                                <span class="badge bg-success rounded-pill">{{ hw.credentials|length }}</span>
+                            </button>
+                        </td>
+                        <td class="text-end text-nowrap">
+                            <div class="btn-group action-group" role="group">
+                                <button type="button" class="btn btn-sm btn-outline-dark" onclick="openQrLabelModal('{{ hw.get_display_tag() }}', '{{ hw.hostname }}', '{{ hw.ip_address }}', '{{ hw.location }}')" title="Cetak Stiker QR Code Aset">
+                                    <i class="bi bi-qr-code"></i>
+                                </button>
+                                {% if can_edit_asset %}
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editHwModal{{ hw.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                                {% endif %}
+                                {% if can_del_asset %}
+                                <a href="{{ url_for('delete_hardware', hw_id=hw.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus aset {{ hw.hostname }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">Belum ada data aset sesuai filter.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+{% endif %}
+
+<!-- MODAL PROFIL ASET 360° -->
+{% for hw in all_hardware_list %}
+<div class="modal fade" id="asset360Modal{{ hw.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-dark text-white py-2">
+                <h6 class="modal-title fw-bold">
+                    <i class="bi bi-cpu-fill text-info me-2"></i> Profil Aset 360°: {{ hw.get_display_tag() }} — {{ hw.hostname }} (<code>{{ hw.ip_address }}</code>)
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="nav nav-tabs mb-3" role="tablist">
+                    <li class="nav-item">
+                        <button class="nav-link active small fw-bold" data-bs-toggle="tab" data-bs-target="#tabSpec{{ hw.id }}" type="button">Spesifikasi & Topologi</button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link small fw-bold" data-bs-toggle="tab" data-bs-target="#tabInc{{ hw.id }}" type="button">Incident ({{ hw.incidents|length }})</button>
+                    </li>
+                    <li class="nav-item">
+                        <button class="nav-link small fw-bold" data-bs-toggle="tab" data-bs-target="#tabPm{{ hw.id }}" type="button">Preventive PM ({{ hw.pm_schedules|length }})</button>
+                    </li>
+                    {% if has_perm('credentials', 'view') %}
+                    <li class="nav-item">
+                        <button class="nav-link small fw-bold" data-bs-toggle="tab" data-bs-target="#tabCred{{ hw.id }}" type="button">Kredensial ({{ hw.credentials|length }})</button>
+                    </li>
+                    {% endif %}
+                </ul>
+
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="tabSpec{{ hw.id }}">
+                        <div class="row g-2 small">
+                            <div class="col-md-6"><strong>Asset Tag:</strong> {{ hw.get_display_tag() }}</div>
+                            <div class="col-md-6"><strong>Category:</strong> {{ hw.category }}</div>
+                            <div class="col-md-6"><strong>Type / Model:</strong> {{ hw.hw_type }}</div>
+                            <div class="col-md-6"><strong>Lifecycle Status:</strong> {{ hw.lifecycle_status }}</div>
+                            <div class="col-md-6"><strong>Serial Number:</strong> {{ hw.serial_number or '-' }}</div>
+                            <div class="col-md-6"><strong>MAC Address:</strong> {{ hw.mac_address or '-' }}</div>
+                            <div class="col-md-6"><strong>IP Address / VLAN:</strong> {{ hw.ip_address }} (VLAN {{ hw.vlan }})</div>
+                            <div class="col-md-6"><strong>Warranty Expiry:</strong> {{ hw.warranty_expiry or '-' }}</div>
+                            <div class="col-md-6"><strong>Lokasi:</strong> {{ hw.location }}</div>
+                            <div class="col-md-6"><strong>Uplink Parent:</strong> {{ hw.parent.hostname if hw.parent else 'Root / Core' }} {% if hw.uplink_port %}({{ hw.uplink_port }}){% endif %}</div>
+                            <div class="col-12 mt-2"><strong>Catatan Teknis:</strong><div class="p-2 bg-light border rounded mt-1">{{ hw.notes or 'Tidak ada catatan tambahan.' }}</div></div>
+                        </div>
+                    </div>
+
+                    <div class="tab-pane fade" id="tabInc{{ hw.id }}">
+                        {% if hw.incidents %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered small mb-0">
+                                <thead class="table-light"><tr><th>ID</th><th>Waktu</th><th>Deskripsi</th><th>Durasi</th><th>Status</th></tr></thead>
+                                <tbody>
+                                    {% for hinc in hw.incidents|sort(attribute='incident_at', reverse=True) %}
+                                    <tr>
+                                        <td class="fw-bold">{{ hinc.incident_code }}</td>
+                                        <td>{{ hinc.incident_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                                        <td>{{ hinc.issue_description }}</td>
+                                        <td>{{ hinc.get_progress_duration() }}</td>
+                                        <td><span class="badge {% if hinc.status == 'Closed' %}bg-success{% else %}bg-danger{% endif %}">{{ hinc.status }}</span></td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <div class="text-muted small text-center py-3">Belum ada riwayat incident untuk perangkat ini.</div>
+                        {% endif %}
+                    </div>
+
+                    <div class="tab-pane fade" id="tabPm{{ hw.id }}">
+                        {% if hw.pm_schedules %}
+                        <ul class="list-group list-group-flush small">
+                            {% for hpm in hw.pm_schedules %}
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <div><strong>{{ hpm.pm_code }}</strong> — {{ hpm.title }}</div>
+                                <span class="badge bg-info text-dark">Next Due: {{ hpm.next_due_date }}</span>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% else %}
+                        <div class="text-muted small text-center py-3">Belum ada jadwal Preventive Maintenance yang ditautkan ke aset ini.</div>
+                        {% endif %}
+                    </div>
+
+                    {% if has_perm('credentials', 'view') %}
+                    <div class="tab-pane fade" id="tabCred{{ hw.id }}">
+                        {% if hw.credentials %}
+                        <ul class="list-group list-group-flush small">
+                            {% for hcred in hw.credentials %}
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>{{ hcred.name }}</strong> (User: <code>{{ hcred.username }}</code>)
+                                    <span class="badge {% if hcred.criticality == 'Critical' %}bg-danger{% else %}bg-secondary{% endif %} ms-1">{{ hcred.criticality }}</span>
+                                </div>
+                                <a href="{{ url_for('dashboard', tab='credentials', cred_q=hw.hostname) }}" class="btn btn-sm btn-outline-success py-0">Buka di Vault</a>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% else %}
+                        <div class="text-muted small text-center py-3">Belum ada kredensial yang ditautkan ke aset ini.</div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
+
+<!-- MODAL QR CODE -->
+<div class="modal fade" id="qrLabelModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h6 class="modal-title fw-bold"><i class="bi bi-qr-code me-1"></i> Label QR Inventaris</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center" id="printableQrSticker">
+                <div class="border border-2 border-dark rounded p-3 bg-white d-inline-block">
+                    <div class="fw-bold small text-uppercase mb-1">IT ASSET PROPERTY</div>
+                    <div id="qrCodeCanvas" class="d-flex justify-content-center my-2"></div>
+                    <div class="fw-bold fs-6" id="qrTagText"></div>
+                    <div class="small fw-semibold" id="qrHostText"></div>
+                    <div class="small text-muted" id="qrIpLocText"></div>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-dark btn-sm w-100" onclick="printQrSticker()"><i class="bi bi-printer me-1"></i> Cetak Label Stiker</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL SPAREPART (TAMBAH, EDIT & KATEGORI) -->
+{% if has_perm('spareparts', 'add') %}
+<div class="modal fade" id="addSparepartModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('add_sparepart') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Stok Sparepart / Consumables</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Kode SKU (Opsional)</label>
+                        <input type="text" name="sku_code" class="form-control" placeholder="Auto (SPR-0001)">
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label">Nama Barang / Sparepart</label>
+                        <input type="text" name="name" class="form-control" placeholder="Contoh: Patchcord Cat6 3m / SFP 10G" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-semibold mb-0">Kategori</label>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" data-bs-toggle="modal" data-bs-target="#manageSparepartCatModal">
+                                <i class="bi bi-gear"></i> Kelola
+                            </button>
+                        </div>
+                        <select name="category" class="form-select" required>
+                            {% for sc in sparepart_categories %}
+                            <option value="{{ sc.name }}">{{ sc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Lokasi Simpan</label>
+                        <input type="text" name="location" value="IT Storage Room" class="form-control">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Stok Awal</label>
+                        <input type="number" name="quantity" min="0" value="5" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Batas Min. Stok</label>
+                        <input type="number" name="min_stock" min="0" value="2" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Satuan</label>
+                        <input type="text" name="unit" value="Pcs" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="remarks" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-warning fw-bold text-dark btn-sm px-3">Simpan Sparepart</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="manageSparepartCatModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold"><i class="bi bi-tags me-1 text-primary"></i> Kelola Kategori Sparepart</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form method="POST" action="{{ url_for('add_sparepart_category') }}" class="d-flex gap-2 mb-3">
+                    <input type="text" name="sp_cat_name" class="form-control form-control-sm" placeholder="Ketik nama kategori baru..." required>
+                    <button type="submit" class="btn btn-primary btn-sm text-nowrap"><i class="bi bi-plus-lg"></i> Tambah</button>
+                </form>
+                <div class="list-group list-group-flush border rounded" style="max-height: 300px; overflow-y: auto;">
+                    {% for sc in sparepart_categories %}
+                    <div class="list-group-item d-flex align-items-center justify-content-between gap-2 py-2">
+                        <form method="POST" action="{{ url_for('edit_sparepart_category', cat_id=sc.id) }}" class="d-flex align-items-center gap-2 flex-grow-1 mb-0">
+                            <input type="text" name="sp_cat_name" value="{{ sc.name }}" class="form-control form-control-sm" required>
+                            <button type="submit" class="btn btn-outline-primary btn-sm" title="Simpan Perubahan"><i class="bi bi-check-lg"></i></button>
+                        </form>
+                        {% if has_perm('spareparts', 'delete') %}
+                        <a href="{{ url_for('delete_sparepart_category', cat_id=sc.id) }}" onclick="return confirm('Hapus kategori {{ sc.name }}?');" class="btn btn-outline-danger btn-sm" title="Hapus Kategori"><i class="bi bi-trash"></i></a>
+                        {% endif %}
+                    </div>
+                    {% else %}
+                    <div class="list-group-item text-center text-muted small py-3">Belum ada kategori sparepart.</div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if has_perm('spareparts', 'edit') %}
+{% for sp in spareparts %}
+<div class="modal fade" id="editSparepartModal{{ sp.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('edit_sparepart', sp_id=sp.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Sparepart [{{ sp.sku_code }}]</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Nama Barang / Sparepart</label>
+                    <input type="text" name="name" value="{{ sp.name }}" class="form-control" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Kategori</label>
+                        <select name="category" class="form-select" required>
+                            {% for sc in sparepart_categories %}
+                            <option value="{{ sc.name }}" {% if sp.category == sc.name %}selected{% endif %}>{{ sc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Lokasi Simpan</label>
+                        <input type="text" name="location" value="{{ sp.location or '' }}" class="form-control">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Stok Saat Ini</label>
+                        <input type="number" name="quantity" min="0" value="{{ sp.quantity }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Batas Min. Stok</label>
+                        <input type="number" name="min_stock" min="0" value="{{ sp.min_stock }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Satuan</label>
+                        <input type="text" name="unit" value="{{ sp.unit }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <input type="text" name="remarks" value="{{ sp.remarks or '' }}" class="form-control">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+
+<!-- MODAL TAMBAH & EDIT ASET HARDWARE / SOFTWARE -->
+{% if can_add_asset %}
+<div class="modal fade" id="addHwModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('add_hardware') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Aset Hardware / Software Baru</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <label class="form-label">Asset Tag (Opsional)</label>
+                        <input type="text" name="asset_tag" class="form-control" placeholder="Auto (AST-0001)">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Category</label>
+                        <select name="category" class="form-select">
+                            {% for hc in all_hw_categories %}
+                            <option value="{{ hc.name }}" {% if selected_hw_cat == hc.name %}selected{% endif %}>[{{ hc.section }}] {{ hc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Hostname / Nama Perangkat</label>
+                        <input type="text" name="hostname" class="form-control" placeholder="Contoh: SW-CORE-LT1" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Brand / Model / Type</label>
+                        <input type="text" name="hw_type" class="form-control" placeholder="Mikrotik CRS326-24G" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Serial Number (S/N)</label>
+                        <input type="text" name="serial_number" class="form-control" placeholder="S/N Fisik...">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">MAC Address</label>
+                        <input type="text" name="mac_address" class="form-control" placeholder="AA:BB:CC:DD:EE:FF">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">IP Address</label>
+                        <input type="text" name="ip_address" class="form-control" placeholder="192.168.1.2" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">VLAN</label>
+                        <input type="text" name="vlan" class="form-control" placeholder="10" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Lokasi Penempatan</label>
+                        <input type="text" name="location" class="form-control" placeholder="Server Room Lt.1" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Lifecycle Status</label>
+                        <select name="lifecycle_status" class="form-select">
+                            <option value="Active" selected>Active</option>
+                            <option value="Spare">Spare (Cadangan Gudang)</option>
+                            <option value="In Repair">In Repair (Servis)</option>
+                            <option value="Retired">Retired (Rusak / Afkir)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Akhir Garansi (Warranty)</label>
+                        <input type="date" name="warranty_expiry" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Uplink Port (Opsional)</label>
+                        <input type="text" name="uplink_port" class="form-control" placeholder="Contoh: ether1 / SFP+1">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Topologi: Terhubung ke Parent Device (Uplink)</label>
+                    <select name="parent_id" class="form-select">
+                        <option value="">-- Root / Tidak ada Parent Uplink --</option>
+                        {% for phw in all_hardware_list %}
+                        <option value="{{ phw.id }}">{{ phw.get_display_tag() }} — {{ phw.hostname }} ({{ phw.ip_address }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Catatan Spesifikasi / Konfigurasi</label>
+                    <textarea name="notes" rows="2" class="form-control"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Aset</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+{% if can_edit_asset %}
+{% for hw in all_hardware_list %}
+<div class="modal fade" id="editHwModal{{ hw.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('edit_hardware', hw_id=hw.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Aset {{ hw.get_display_tag() }} — {{ hw.hostname }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-3">
+                        <label class="form-label">Asset Tag</label>
+                        <input type="text" name="asset_tag" value="{{ hw.get_display_tag() }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Category</label>
+                        <select name="category" class="form-select">
+                            {% for hc in all_hw_categories %}
+                            <option value="{{ hc.name }}" {% if hw.category == hc.name %}selected{% endif %}>[{{ hc.section }}] {{ hc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Hostname</label>
+                        <input type="text" name="hostname" value="{{ hw.hostname }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Brand / Model / Type</label>
+                        <input type="text" name="hw_type" value="{{ hw.hw_type }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Serial Number (S/N)</label>
+                        <input type="text" name="serial_number" value="{{ hw.serial_number or '' }}" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">MAC Address</label>
+                        <input type="text" name="mac_address" value="{{ hw.mac_address or '' }}" class="form-control">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">IP Address</label>
+                        <input type="text" name="ip_address" value="{{ hw.ip_address }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">VLAN</label>
+                        <input type="text" name="vlan" value="{{ hw.vlan }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Lokasi</label>
+                        <input type="text" name="location" value="{{ hw.location }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Lifecycle Status</label>
+                        <select name="lifecycle_status" class="form-select">
+                            {% for lst in ['Active', 'Spare', 'In Repair', 'Retired'] %}
+                            <option value="{{ lst }}" {% if hw.lifecycle_status == lst %}selected{% endif %}>{{ lst }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Akhir Garansi</label>
+                        <input type="date" name="warranty_expiry" value="{{ hw.warranty_expiry or '' }}" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Uplink Port</label>
+                        <input type="text" name="uplink_port" value="{{ hw.uplink_port or '' }}" class="form-control">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Parent Uplink Device</label>
+                    <select name="parent_id" class="form-select">
+                        <option value="">-- Root / Tidak ada Parent Uplink --</option>
+                        {% for phw in all_hardware_list %}
+                            {% if phw.id != hw.id %}
+                            <option value="{{ phw.id }}" {% if hw.parent_id == phw.id %}selected{% endif %}>{{ phw.get_display_tag() }} — {{ phw.hostname }} ({{ phw.ip_address }})</option>
+                            {% endif %}
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Catatan Spesifikasi</label>
+                    <textarea name="notes" rows="2" class="form-control">{{ hw.notes or '' }}</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}

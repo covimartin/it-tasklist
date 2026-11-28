@@ -1,0 +1,491 @@
+<div class="card shadow-sm border-0 mb-4 border-start border-4 border-warning">
+    <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+            <h6 class="fw-bold text-dark mb-1"><i class="bi bi-database-fill-gear text-warning me-2"></i> Database Backup & Disaster Recovery (SQLite)</h6>
+            <p class="small text-muted mb-0">Unduh salinan lengkap database (<code>it_tasks.db</code>) atau pulihkan data dari file cadangan.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <a href="{{ url_for('backup_database') }}" class="btn btn-success btn-sm">
+                <i class="bi bi-cloud-download me-1"></i> Download Backup (.db)
+            </a>
+            <form method="POST" action="{{ url_for('restore_database') }}" enctype="multipart/form-data" class="d-flex align-items-center gap-1" onsubmit="return confirm('PERINGATAN: Restore akan menimpa database saat ini dengan file backup yang diunggah (backup otomatis akan dibuat sebelum restore). Lanjutkan?')">
+                <input type="file" name="db_file" accept=".db" class="form-control form-control-sm" required style="max-width: 215px;">
+                <button type="submit" class="btn btn-outline-danger btn-sm text-nowrap">
+                    <i class="bi bi-cloud-upload me-1"></i> Restore DB
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- PANEL NOTIFIKASI PROAKTIF REAL-TIME (TELEGRAM BOT & SMTP EMAIL) -->
+<div class="card shadow-sm border-0 mb-4 border-start border-4 border-info">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h6 class="fw-bold text-dark mb-0"><i class="bi bi-bell-fill text-info me-2"></i> Notifikasi Proaktif Real-Time (Telegram Bot & Email Alert)</h6>
+            <small class="text-muted">Kirim peringatan otomatis ke grup Telegram / Email tim IT saat host mati, incident baru, atau lisensi/PM jatuh tempo.</small>
+        </div>
+        <div class="d-flex gap-2">
+            <form method="POST" action="{{ url_for('test_proactive_alert') }}" class="d-inline">
+                <input type="hidden" name="action_type" value="digest">
+                <button type="submit" class="btn btn-outline-secondary btn-sm" title="Kirim ringkasan jatuh tempo Lisensi, PM & Password sekarang">
+                    <i class="bi bi-calendar-check me-1"></i> Kirim Digest Sekarang
+                </button>
+            </form>
+            <form method="POST" action="{{ url_for('test_proactive_alert') }}" class="d-inline">
+                <input type="hidden" name="action_type" value="test">
+                <button type="submit" class="btn btn-outline-info btn-sm">
+                    <i class="bi bi-send-check me-1"></i> Test Kirim Alert
+                </button>
+            </form>
+        </div>
+    </div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('save_alert_settings') }}">
+            <div class="row g-3">
+                <!-- Kolom Telegram -->
+                <div class="col-lg-6">
+                    <div class="border rounded p-3 h-100">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="tgEnabledSwitch" name="tg_enabled" value="1" {% if alert_settings.get('tg_enabled') %}checked{% endif %}>
+                            <label class="form-check-label fw-bold" for="tgEnabledSwitch"><i class="bi bi-telegram text-primary me-1"></i> Aktifkan Telegram Bot Alert</label>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold mb-1">Bot Token (dari @BotFather)</label>
+                            <input type="text" name="tg_token" value="{{ alert_settings.get('tg_token', '') }}" class="form-control form-control-sm" placeholder="Contoh: 7123456789:AAHxxxxxxxxxxxx">
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small fw-semibold mb-1">Chat ID / Group ID Tujuan</label>
+                            <input type="text" name="tg_chat_id" value="{{ alert_settings.get('tg_chat_id', '') }}" class="form-control form-control-sm" placeholder="Contoh: -1001234567890">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kolom Email SMTP -->
+                <div class="col-lg-6">
+                    <div class="border rounded p-3 h-100">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="emailEnabledSwitch" name="email_enabled" value="1" {% if alert_settings.get('email_enabled') %}checked{% endif %}>
+                            <label class="form-check-label fw-bold" for="emailEnabledSwitch"><i class="bi bi-envelope-exclamation-fill text-danger me-1"></i> Aktifkan Email Alert (SMTP)</label>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold mb-1">Email Penerima (pisahkan koma jika lebih dari 1)</label>
+                            <input type="text" name="email_to" value="{{ alert_settings.get('email_to', '') }}" class="form-control form-control-sm" placeholder="it-team@company.com, spv@company.com">
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-8">
+                                <input type="text" name="smtp_server" value="{{ alert_settings.get('smtp_server', 'smtp.gmail.com') }}" class="form-control form-control-sm" placeholder="SMTP Server (smtp.gmail.com)">
+                            </div>
+                            <div class="col-4">
+                                <input type="number" name="smtp_port" value="{{ alert_settings.get('smtp_port', '587') }}" class="form-control form-control-sm" placeholder="587">
+                            </div>
+                            <div class="col-6">
+                                <input type="text" name="smtp_user" value="{{ alert_settings.get('smtp_user', '') }}" class="form-control form-control-sm" placeholder="Email Pengirim SMTP">
+                            </div>
+                            <div class="col-6">
+                                <input type="password" name="smtp_pass" class="form-control form-control-sm" placeholder="App Password (kosong = tetap)">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pemicu Otomatis -->
+                <div class="col-12">
+                    <div class="border rounded p-3 d-flex justify-content-between align-items-center flex-wrap gap-3">
+                        <div class="d-flex flex-wrap gap-3 align-items-center">
+                            <span class="small fw-bold text-muted">Pemicu Otomatis:</span>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="trigUptime" name="on_uptime_down" value="1" {% if alert_settings.get('on_uptime_down', True) %}checked{% endif %}>
+                                <label class="form-check-label small" for="trigUptime">Uptime Monitor Down / Pulih</label>
+                            </div>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="trigIncident" name="on_incident_new" value="1" {% if alert_settings.get('on_incident_new', True) %}checked{% endif %}>
+                                <label class="form-check-label small" for="trigIncident">Incident Baru / Eskalasi</label>
+                            </div>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="trigDigest" name="on_daily_digest" value="1" {% if alert_settings.get('on_daily_digest', True) %}checked{% endif %}>
+                                <label class="form-check-label small" for="trigDigest">Daily Digest (Lisensi, PM & Rotasi Vault)</label>
+                            </div>
+                            <div class="d-flex align-items-center gap-1">
+                                <label class="small text-muted mb-0">Interval Cek:</label>
+                                <select name="bg_interval_sec" class="form-select form-select-sm" style="width: auto;">
+                                    <option value="60" {% if alert_settings.get('bg_interval_sec') == 60 %}selected{% endif %}>1 Menit</option>
+                                    <option value="300" {% if alert_settings.get('bg_interval_sec', 300) == 300 %}selected{% endif %}>5 Menit</option>
+                                    <option value="600" {% if alert_settings.get('bg_interval_sec') == 600 %}selected{% endif %}>10 Menit</option>
+                                    <option value="1800" {% if alert_settings.get('bg_interval_sec') == 1800 %}selected{% endif %}>30 Menit</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-info text-white fw-semibold btn-sm px-3">
+                            <i class="bi bi-save me-1"></i> Simpan Konfigurasi Alert
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <span class="fw-bold text-dark fs-5"><i class="bi bi-people-fill text-primary me-2"></i> Manajemen Akun Pengguna & Matriks Hak Akses</span>
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addUserModal">+ Tambah User Baru</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Username</th>
+                    <th>Role</th>
+                    <th>Ringkasan Akses Menu</th>
+                    <th>Email Pemulihan</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in all_users %}
+                {% set u_perm = u.get_permissions_dict() %}
+                {% set ns = namespace(view_cnt=0) %}
+                {% for m_key, _ in menu_perm_schema %}
+                    {% if u_perm.get(m_key, {}).get('view') %}
+                        {% set ns.view_cnt = ns.view_cnt + 1 %}
+                    {% endif %}
+                {% endfor %}
+                <tr>
+                    <td>{{ u.id }}</td>
+                    <td class="fw-bold">{{ u.username }} {% if u.username == username %}<span class="badge bg-info text-dark ms-1">Anda</span>{% endif %}</td>
+                    <td>
+                        <span class="badge {% if u.role == 'super_admin' %}bg-danger{% elif u.role == 'admin' %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ u.role|upper }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if u.role == 'super_admin' %}
+                        <span class="badge bg-success-subtle text-success border border-success">Full Access (15/15 Menu)</span>
+                        {% else %}
+                        <span class="badge bg-light text-dark border">{{ ns.view_cnt }} / 15 Menu Aktif</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ u.email or '-' }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            {% if u.role != 'super_admin' %}
+                            <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#permMatrixModal{{ u.id }}" title="Atur Matriks Hak Akses 15 Menu">
+                                <i class="bi bi-shield-lock-fill me-1"></i> Hak Akses
+                            </button>
+                            {% endif %}
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editUserModal{{ u.id }}" title="Edit User"><i class="bi bi-pencil-square"></i></button>
+                            <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#resetUserPwModal{{ u.id }}" title="Reset Password"><i class="bi bi-key"></i></button>
+                            {% if u.username != username %}
+                            <a href="{{ url_for('delete_user', target_user_id=u.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus user {{ u.username }}?')" title="Hapus User"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- MODAL TAMBAH USER BARU + MATRIKS 15 MENU -->
+<div class="modal fade" id="addUserModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form method="POST" action="{{ url_for('add_user') }}" class="modal-content" id="formAddUser">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-person-plus-fill text-primary me-2"></i>Tambah User Baru & Hak Akses</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Username</label>
+                        <input type="text" name="username" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Role</label>
+                        <select name="role" class="form-select form-select-sm" onchange="applyRolePreset('formAddUser', this.value)">
+                            <option value="user" selected>User (Staff)</option>
+                            <option value="admin">Admin</option>
+                            <option value="super_admin">Super Admin (Full Akses)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Password (min. 6 karakter)</label>
+                        <input type="password" name="password" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Email (Khusus Super Admin)</label>
+                        <input type="email" name="email" class="form-control form-control-sm">
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold small text-dark"><i class="bi bi-grid-3x3-gap-fill text-primary me-1"></i> Matriks Hak Akses (15 Menu)</span>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-success btn-xs" onclick="setMatrixBulk('formAddUser', 'all')">Centang Semua</button>
+                        <button type="button" class="btn btn-outline-info btn-xs" onclick="setMatrixBulk('formAddUser', 'view_only')">View Saja</button>
+                        <button type="button" class="btn btn-outline-secondary btn-xs" onclick="setMatrixBulk('formAddUser', 'none')">Kosongkan</button>
+                    </div>
+                </div>
+
+                <div class="table-responsive border rounded">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-3">Menu</th>
+                                <th class="text-center" style="width: 115px;">View / Akses</th>
+                                <th class="text-center" style="width: 85px;">Add</th>
+                                <th class="text-center" style="width: 85px;">Edit</th>
+                                <th class="text-center" style="width: 85px;">Delete</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m_key, m_label in menu_perm_schema %}
+                            {% set def_v = (m_key == 'tasks') %}
+                            {% set def_a = (m_key == 'tasks') %}
+                            <tr>
+                                <td class="ps-3 fw-semibold small">{{ m_label }}</td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-view" data-menu="{{ m_key }}" name="perm_{{ m_key }}_view" value="1" {% if def_v %}checked{% endif %} onchange="onViewPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_add" value="1" {% if def_a %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_edit" value="1" onchange="onActionPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_delete" value="1" onchange="onActionPermChange(this)">
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Buat User</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL PER USER: MATRIKS HAK AKSES, EDIT USER & RESET PASSWORD -->
+{% for u in all_users %}
+{% set u_perms = u.get_permissions_dict() %}
+
+{% if u.role != 'super_admin' %}
+<div class="modal fade" id="permMatrixModal{{ u.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form method="POST" action="{{ url_for('update_user_permissions', target_user_id=u.id) }}" class="modal-content" id="formPermOnly{{ u.id }}">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-shield-lock-fill text-success me-2"></i>Matriks Hak Akses: <span class="text-primary">{{ u.username }}</span> ({{ u.role|upper }})
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                    <span class="small text-muted">Centang menu yang dapat diakses dan aksi CRUD yang diizinkan untuk akun ini.</span>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-success" onclick="setMatrixBulk('formPermOnly{{ u.id }}', 'all')">Centang Semua</button>
+                        <button type="button" class="btn btn-outline-info" onclick="setMatrixBulk('formPermOnly{{ u.id }}', 'view_only')">View Saja</button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="setMatrixBulk('formPermOnly{{ u.id }}', 'none')">Kosongkan</button>
+                    </div>
+                </div>
+                <div class="table-responsive border rounded">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-3">Menu</th>
+                                <th class="text-center" style="width: 115px;">View / Akses</th>
+                                <th class="text-center" style="width: 85px;">Add</th>
+                                <th class="text-center" style="width: 85px;">Edit</th>
+                                <th class="text-center" style="width: 85px;">Delete</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m_key, m_label in menu_perm_schema %}
+                            {% set mp = u_perms.get(m_key, {}) %}
+                            <tr>
+                                <td class="ps-3 fw-semibold small">{{ m_label }}</td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-view" data-menu="{{ m_key }}" name="perm_{{ m_key }}_view" value="1" {% if mp.get('view') %}checked{% endif %} onchange="onViewPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_add" value="1" {% if mp.get('add') %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_edit" value="1" {% if mp.get('edit') %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_delete" value="1" {% if mp.get('delete') %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="submit" class="btn btn-success btn-sm px-3"><i class="bi bi-check2-circle me-1"></i>Simpan Matriks Hak Akses</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<div class="modal fade" id="editUserModal{{ u.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <form method="POST" action="{{ url_for('edit_user', target_user_id=u.id) }}" class="modal-content" id="formEditUser{{ u.id }}">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit User ({{ u.username }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Username</label>
+                        <input type="text" name="username" value="{{ u.username }}" class="form-control form-control-sm" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Role</label>
+                        <select name="role" class="form-select form-select-sm" onchange="applyRolePreset('formEditUser{{ u.id }}', this.value)">
+                            <option value="user" {% if u.role == 'user' %}selected{% endif %}>User</option>
+                            <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>Admin</option>
+                            <option value="super_admin" {% if u.role == 'super_admin' %}selected{% endif %}>Super Admin</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Email (Khusus Super Admin)</label>
+                        <input type="email" name="email" value="{{ u.email or '' }}" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Password Baru (Kosongkan jika tidak diubah)</label>
+                        <input type="password" name="new_password" class="form-control form-control-sm">
+                    </div>
+                </div>
+
+                {% if u.role != 'super_admin' %}
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="fw-bold small text-dark"><i class="bi bi-grid-3x3-gap-fill text-primary me-1"></i> Matriks Hak Akses (15 Menu)</span>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-success" onclick="setMatrixBulk('formEditUser{{ u.id }}', 'all')">Centang Semua</button>
+                        <button type="button" class="btn btn-outline-info" onclick="setMatrixBulk('formEditUser{{ u.id }}', 'view_only')">View Saja</button>
+                        <button type="button" class="btn btn-outline-secondary" onclick="setMatrixBulk('formEditUser{{ u.id }}', 'none')">Kosongkan</button>
+                    </div>
+                </div>
+                <div class="table-responsive border rounded">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-3">Menu</th>
+                                <th class="text-center" style="width: 115px;">View / Akses</th>
+                                <th class="text-center" style="width: 85px;">Add</th>
+                                <th class="text-center" style="width: 85px;">Edit</th>
+                                <th class="text-center" style="width: 85px;">Delete</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m_key, m_label in menu_perm_schema %}
+                            {% set mp = u_perms.get(m_key, {}) %}
+                            <tr>
+                                <td class="ps-3 fw-semibold small">{{ m_label }}</td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-view" data-menu="{{ m_key }}" name="perm_{{ m_key }}_view" value="1" {% if mp.get('view') %}checked{% endif %} onchange="onViewPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_add" value="1" {% if mp.get('add') %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_edit" value="1" {% if mp.get('edit') %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input perm-cb perm-action" data-menu="{{ m_key }}" name="perm_{{ m_key }}_delete" value="1" {% if mp.get('delete') %}checked{% endif %} onchange="onActionPermChange(this)">
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="alert alert-info py-2 small mb-0">
+                    <i class="bi bi-info-circle-fill me-1"></i> Role <strong>Super Admin</strong> otomatis memiliki akses penuh ke seluruh 15 menu dan menu Administration.
+                </div>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="resetUserPwModal{{ u.id }}" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <form method="POST" action="{{ url_for('admin_reset_password', target_user_id=u.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold">Reset Password {{ u.username }}</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2"><input type="password" name="new_password" class="form-control form-control-sm" placeholder="Password baru..." required></div>
+                <div class="mb-2"><input type="password" name="confirm_password" class="form-control form-control-sm" placeholder="Ulangi password..." required></div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-warning btn-sm w-100">Reset Password</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+<script>
+function onActionPermChange(el) {
+    if (!el.checked) return;
+    const form = el.closest('form');
+    const menu = el.getAttribute('data-menu');
+    const viewCb = form.querySelector('.perm-view[data-menu="' + menu + '"]');
+    if (viewCb) viewCb.checked = true;
+}
+
+function onViewPermChange(el) {
+    if (el.checked) return;
+    const form = el.closest('form');
+    const menu = el.getAttribute('data-menu');
+    form.querySelectorAll('.perm-action[data-menu="' + menu + '"]').forEach(cb => {
+        cb.checked = false;
+    });
+}
+
+function setMatrixBulk(formId, mode) {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    form.querySelectorAll('.perm-cb').forEach(cb => {
+        if (mode === 'all') {
+            cb.checked = true;
+        } else if (mode === 'view_only') {
+            cb.checked = cb.classList.contains('perm-view');
+        } else {
+            cb.checked = false;
+        }
+    });
+}
+
+function applyRolePreset(formId, roleVal) {
+    if (roleVal === 'super_admin' || roleVal === 'admin') {
+        setMatrixBulk(formId, 'all');
+    } else {
+        const form = document.getElementById(formId);
+        if (!form) return;
+        form.querySelectorAll('.perm-cb').forEach(cb => {
+            const menu = cb.getAttribute('data-menu');
+            const isTaskViewOrAdd = (menu === 'tasks') && (cb.name.endsWith('_view') || cb.name.endsWith('_add'));
+            cb.checked = isTaskViewOrAdd;
+        });
+    }
+}
+</script>

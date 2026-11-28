@@ -1,0 +1,52 @@
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <span class="fw-bold text-dark fs-5"><i class="bi bi-journal-text text-warning me-2"></i> System Audit Trail & Activity Log</span>
+            <div class="small text-muted">Menampilkan 200 aktivitas terakhir seluruh pengguna across semua modul.</div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            {% if role == 'super_admin' %}
+            <a href="{{ url_for('download_db_backup') }}" class="btn btn-outline-success btn-sm fw-semibold" title="Unduh salinan lengkap database SQLite (.db) & simpan ke folder backups/">
+                <i class="bi bi-database-down me-1"></i> Download Backup DB (.db)
+            </a>
+            {% endif %}
+            <form method="GET" action="{{ url_for('dashboard') }}" class="d-flex align-items-center gap-2 mb-0">
+                <input type="hidden" name="tab" value="audit_logs">
+                <select name="audit_module" class="form-select form-select-sm" onchange="this.form.submit()">
+                    <option value="All" {% if audit_module_filter == 'All' %}selected{% endif %}>Semua Modul</option>
+                    {% for mod_name in ['Auth', 'Tasks', 'Incident', 'SLA', 'Maintenance', 'ChangeMgmt', 'Monitor', 'Notes', 'Assets', 'Spareparts', 'Topology', 'Inventory', 'Licenses', 'Credentials', 'Contacts', 'Users', 'Report', 'System'] %}
+                    <option value="{{ mod_name }}" {% if audit_module_filter == mod_name %}selected{% endif %}>{{ mod_name }}</option>
+                    {% endfor %}
+                </select>
+            </form>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Waktu</th>
+                    <th>User</th>
+                    <th>Role</th>
+                    <th>Modul</th>
+                    <th>Aksi</th>
+                    <th>Deskripsi Aktivitas</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for al in audit_logs %}
+                <tr>
+                    <td class="small text-muted text-nowrap">{{ al.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                    <td class="fw-bold">{{ al.username }}</td>
+                    <td><span class="badge bg-secondary">{{ al.role }}</span></td>
+                    <td><span class="badge bg-info text-dark">{{ al.module }}</span></td>
+                    <td><code class="fw-bold">{{ al.action }}</code></td>
+                    <td class="small">{{ al.description }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">Belum ada catatan aktivitas.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

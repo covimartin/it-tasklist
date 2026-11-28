@@ -1,0 +1,636 @@
+<style>
+    .kpi-task-card {
+        cursor: pointer;
+        transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+        user-select: none;
+    }
+    .kpi-task-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 .45rem 1rem rgba(15, 23, 42, .12) !important;
+    }
+    .kpi-task-card.kpi-active-success {
+        box-shadow: 0 0 0 2px rgba(25, 135, 84, 0.55), 0 .45rem 1rem rgba(25, 135, 84, 0.14) !important;
+    }
+    .kpi-task-card.kpi-active-primary {
+        box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.55), 0 .45rem 1rem rgba(13, 110, 253, 0.14) !important;
+    }
+    .kpi-task-card.kpi-active-warning {
+        box-shadow: 0 0 0 2px rgba(255, 193, 7, 0.75), 0 .45rem 1rem rgba(255, 193, 7, 0.16) !important;
+    }
+    .kpi-task-card.kpi-active-danger {
+        box-shadow: 0 0 0 2px rgba(220, 53, 69, 0.55), 0 .45rem 1rem rgba(220, 53, 69, 0.14) !important;
+    }
+</style>
+
+<div class="row g-3 mb-3">
+    <div class="col-md-3">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-success kpi-task-card" id="kpiCardDone" onclick="filterTasksByKpi('Done')" title="Klik untuk menampilkan daftar task Done">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="small text-muted text-uppercase fw-bold">Done</div>
+                    <div class="fs-3 fw-bold text-success">{{ status_counts['Done'] }}</div>
+                </div>
+                <i class="bi bi-arrow-down-right-circle text-success opacity-50 fs-5"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary kpi-task-card" id="kpiCardProgress" onclick="filterTasksByKpi('On Progress')" title="Klik untuk menampilkan daftar task On Progress">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="small text-muted text-uppercase fw-bold">On Progress</div>
+                    <div class="fs-3 fw-bold text-primary">{{ status_counts['On Progress'] }}</div>
+                </div>
+                <i class="bi bi-arrow-down-right-circle text-primary opacity-50 fs-5"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning kpi-task-card" id="kpiCardPendingHold" onclick="filterTasksByKpi('PendingHold')" title="Klik untuk menampilkan daftar task Pending / Hold">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="small text-muted text-uppercase fw-bold">Pending / Hold</div>
+                    <div class="fs-3 fw-bold text-warning">{{ status_counts['Pending'] }}</div>
+                </div>
+                <i class="bi bi-arrow-down-right-circle text-warning opacity-50 fs-5"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-danger kpi-task-card" id="kpiCardOverdue" onclick="filterTasksByKpi('Overdue')" title="Klik untuk menampilkan daftar Overdue Tasks">
+            <div class="card-body d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="small text-muted text-uppercase fw-bold">Overdue Tasks</div>
+                    <div class="fs-3 fw-bold text-danger">{{ overdue_tasks_count }}</div>
+                </div>
+                <i class="bi bi-arrow-down-right-circle text-danger opacity-50 fs-5"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Grafik Kategori Task Interaktif -->
+<div class="card shadow-sm border-0 mb-3 no-print">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <span class="fw-bold small text-uppercase text-dark">
+                <i class="bi bi-bar-chart-fill text-primary me-1"></i> Distribusi Pekerjaan per Kategori (Terbanyak ke Terkecil)
+            </span>
+            <span class="small text-muted ms-2">(Klik salah satu batang grafik untuk menyaring daftar task)</span>
+        </div>
+        <div id="taskChartFilterIndicator" class="d-none">
+            <span class="badge bg-primary me-1" id="taskChartActiveLabel"></span>
+            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.75rem;" onclick="resetAllTaskQuickFilters()">
+                <i class="bi bi-x-circle me-1"></i>Tampilkan Semua
+            </button>
+        </div>
+    </div>
+    <div class="card-body py-2">
+        <div id="taskCategoryChartWrapper" style="height: 195px; position: relative;">
+            <canvas id="taskCategoryChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-3 no-print" id="taskListSection">
+    <div class="card-body py-3">
+        <form method="GET" action="{{ url_for('dashboard') }}" id="taskFilterForm" class="row g-2 align-items-end">
+            <input type="hidden" name="tab" value="tasks">
+            <div class="col-md-3">
+                <label class="form-label small fw-bold text-muted mb-1">Cari Task / PIC / Keterangan</label>
+                <input type="text" name="q" value="{{ request.args.get('q', '') }}" class="form-control form-control-sm" placeholder="Ketik kata kunci...">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Start Date</label>
+                <input type="date" name="start_date" value="{{ request.args.get('start_date', '') }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">End Date</label>
+                <input type="date" name="end_date" value="{{ request.args.get('end_date', '') }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Kategori</label>
+                <select name="search_category" id="taskFilterCategorySelect" class="form-select form-select-sm">
+                    <option value="All" {% if active_category == 'All' %}selected{% endif %}>Semua Kategori</option>
+                    {% for cat in categories %}
+                    <option value="{{ cat.name }}" {% if active_category == cat.name %}selected{% endif %}>{{ cat.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-1">
+                <label class="form-label small fw-bold text-muted mb-1">Status</label>
+                <select name="search_status" id="taskFilterStatusSelect" class="form-select form-select-sm">
+                    <option value="All" {% if active_status == 'All' %}selected{% endif %}>All</option>
+                    <option value="Pending" {% if active_status == 'Pending' %}selected{% endif %}>Pending</option>
+                    <option value="On Progress" {% if active_status == 'On Progress' %}selected{% endif %}>Progress</option>
+                    <option value="Hold" {% if active_status == 'Hold' %}selected{% endif %}>Hold</option>
+                    <option value="Done" {% if active_status == 'Done' %}selected{% endif %}>Done</option>
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-search"></i> Filter</button>
+                <a href="{{ url_for('dashboard', tab='tasks') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            </div>
+        </form>
+
+        <hr class="my-2">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addTaskModal">+ Tambah Task Baru</button>
+                <div id="kpiFilterBanner" class="d-none align-items-center gap-2 bg-light border rounded px-2 py-1">
+                    <span class="small fw-bold text-dark" id="kpiFilterBannerText"></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" onclick="resetAllTaskQuickFilters()">
+                        <i class="bi bi-x-lg me-1"></i>Reset Filter
+                    </button>
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="{{ url_for('export_csv', start_date=request.args.get('start_date', ''), end_date=request.args.get('end_date', ''), search_category=active_category, search_status=active_status, q=request.args.get('q', '')) }}" class="btn btn-outline-success btn-sm"><i class="bi bi-file-earmark-excel"></i> Export CSV</a>
+                <a href="{{ url_for('export_pdf', start_date=request.args.get('start_date', ''), end_date=request.args.get('end_date', ''), search_category=active_category, search_status=active_status, q=request.args.get('q', '')) }}" class="btn btn-outline-danger btn-sm"><i class="bi bi-file-earmark-pdf"></i> Export PDF</a>
+                <button type="button" onclick="window.print()" class="btn btn-outline-dark btn-sm"><i class="bi bi-printer"></i> Print</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0" id="taskTableCard">
+    <div class="table-responsive">
+        <table class="table table-clean mb-0" id="taskListTable">
+            <thead>
+                <tr>
+                    <th>Created</th>
+                    <th>Task / Pekerjaan IT</th>
+                    <th>Kategori</th>
+                    <th>PIC</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Timeline</th>
+                    <th>Target Schedule</th>
+                    <th>Keterangan</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in tasks %}
+                <tr data-task-category="{{ t.category }}" data-task-status="{{ t.status }}" data-task-overdue="{{ '1' if t.is_overdue() else '0' }}">
+                    <td class="small text-muted text-nowrap">{{ t.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td class="fw-bold text-dark">{{ t.task_name }}</td>
+                    <td><span class="badge bg-info text-dark">{{ t.category }}</span></td>
+                    <td>{{ t.pic }}</td>
+                    <td>
+                        <span class="badge {% if t.priority == 'High' %}bg-danger{% elif t.priority == 'Medium' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">
+                            {{ t.priority }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge {% if t.status == 'Done' %}bg-success{% elif t.status == 'On Progress' %}bg-primary{% elif t.status == 'Hold' %}bg-dark{% else %}bg-warning text-dark{% endif %}">
+                            {{ t.status }}
+                        </span>
+                    </td>
+                    <td class="small text-nowrap">
+                        <span class="badge {% if t.status == 'Done' %}bg-success-subtle text-success border border-success-subtle{% elif t.is_overdue() %}bg-danger-subtle text-danger border border-danger-subtle{% else %}bg-light text-dark border{% endif %}">
+                            <i class="bi bi-stopwatch me-1"></i>{{ t.get_timeline() }}
+                        </span>
+                    </td>
+                    <td class="small text-nowrap">
+                        <div><i class="bi bi-play-circle text-primary me-1"></i>{{ t.start_date.strftime('%Y-%m-%d %H:%M') }}</div>
+                        {% if t.end_date %}
+                        <div><i class="bi bi-flag text-danger me-1"></i>{{ t.end_date.strftime('%Y-%m-%d %H:%M') }}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">Durasi Target: {{ t.get_target_duration() }}</div>
+                        {% else %}
+                        <div class="text-muted fst-italic"><i class="bi bi-flag text-secondary me-1"></i>Target: Belum ditentukan</div>
+                        {% endif %}
+                    </td>
+                    <td class="small text-secondary">{{ t.comments or '-' }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            {% if role in ['super_admin', 'admin'] %}
+                            <a href="{{ url_for('quick_status', task_id=t.id, new_status='Done') }}" class="btn btn-sm btn-outline-success" title="Tandai Done"><i class="bi bi-check-lg"></i></a>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editTaskModal{{ t.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            {% endif %}
+                            <a href="{{ url_for('delete_task', task_id=t.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus task {{ t.task_name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr id="serverEmptyTaskRow"><td colspan="10" class="text-center text-muted py-4">Belum ada data task sesuai filter.</td></tr>
+                {% endfor %}
+                <tr id="clientEmptyTaskRow" class="d-none">
+                    <td colspan="10" class="text-center text-muted py-4">Tidak ada data task yang sesuai dengan filter kartu ini.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Tambah Task -->
+<div class="modal fade" id="addTaskModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('add_task') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Task IT Baru</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Task / Pekerjaan IT</label>
+                    <input type="text" name="task_name" class="form-control" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Kategori</label>
+                        <select name="category" class="form-select">
+                            {% for cat in categories %}
+                            <option value="{{ cat.name }}">{{ cat.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">PIC</label>
+                        <input type="text" name="pic" value="{{ username }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Priority</label>
+                        <select name="priority" class="form-select">
+                            <option value="Low">Low</option>
+                            <option value="Medium" selected>Medium</option>
+                            <option value="High">High</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select">
+                            <option value="Pending">Pending</option>
+                            <option value="On Progress">On Progress</option>
+                            <option value="Hold">Hold</option>
+                            <option value="Done">Done</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label text-nowrap">Start Date & Time</label>
+                        <input type="datetime-local" name="start_date" id="addTaskStartDateTime" class="form-control" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label d-flex justify-content-between align-items-center text-nowrap">
+                            <span>End Date & Time <span class="text-muted fw-normal small">(Opsional)</span></span>
+                            <a href="javascript:void(0)" class="small text-decoration-none text-secondary" onclick="document.getElementById('addTaskEndDateTime').value=''">Clear</a>
+                        </label>
+                        <input type="datetime-local" name="end_date" id="addTaskEndDateTime" class="form-control">
+                        <div class="form-text" style="font-size: 0.72rem;">Kosongkan jika target selesai belum ditentukan.</div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <textarea name="comments" rows="2" class="form-control"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Task</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Edit Task -->
+{% if role in ['super_admin', 'admin'] %}
+{% for t in tasks %}
+<div class="modal fade" id="editTaskModal{{ t.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('edit_task', task_id=t.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Task</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Task / Pekerjaan IT</label>
+                    <input type="text" name="task_name" value="{{ t.task_name }}" class="form-control" required>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Kategori</label>
+                        <select name="category" class="form-select">
+                            {% for cat in categories %}
+                            <option value="{{ cat.name }}" {% if t.category == cat.name %}selected{% endif %}>{{ cat.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">PIC</label>
+                        <input type="text" name="pic" value="{{ t.pic }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label">Priority</label>
+                        <select name="priority" class="form-select">
+                            {% for pr in ['Low', 'Medium', 'High'] %}
+                            <option value="{{ pr }}" {% if t.priority == pr %}selected{% endif %}>{{ pr }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select">
+                            {% for st in ['Pending', 'On Progress', 'Hold', 'Done'] %}
+                            <option value="{{ st }}" {% if t.status == st %}selected{% endif %}>{{ st }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label class="form-label text-nowrap">Start Date & Time</label>
+                        <input type="datetime-local" name="start_date" value="{{ t.start_date.strftime('%Y-%m-%dT%H:%M') }}" class="form-control" required>
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label d-flex justify-content-between align-items-center text-nowrap">
+                            <span>End Date & Time <span class="text-muted fw-normal small">(Opsional)</span></span>
+                            <a href="javascript:void(0)" class="small text-decoration-none text-secondary" onclick="document.getElementById('editTaskEndDateTime{{ t.id }}').value=''">Clear</a>
+                        </label>
+                        <input type="datetime-local" name="end_date" id="editTaskEndDateTime{{ t.id }}" value="{{ t.end_date.strftime('%Y-%m-%dT%H:%M') if t.end_date else '' }}" class="form-control">
+                        <div class="form-text" style="font-size: 0.72rem;">Kosongkan jika target selesai belum ditentukan.</div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Keterangan</label>
+                    <textarea name="comments" rows="2" class="form-control">{{ t.comments or '' }}</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+
+<!-- Script Self-Contained Grafik & Kartu KPI Interaktif -->
+<script>
+(function() {
+    const serverActiveCat = {{ (active_category | default('All')) | tojson | safe }};
+    const serverActiveStatus = {{ (active_status | default('All')) | tojson | safe }};
+    let chartInstance = null;
+    let activeClientCat = serverActiveCat;
+    let activeKpiFilter = 'All';
+
+    function scrollToTaskList() {
+        const target = document.getElementById('taskListSection') || document.getElementById('taskTableCard');
+        if (target) {
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+
+    function updateKpiCardStyles() {
+        const cardMap = {
+            'Done': { id: 'kpiCardDone', cls: 'kpi-active-success', label: 'Status: Done' },
+            'On Progress': { id: 'kpiCardProgress', cls: 'kpi-active-primary', label: 'Status: On Progress' },
+            'PendingHold': { id: 'kpiCardPendingHold', cls: 'kpi-active-warning', label: 'Status: Pending / Hold' },
+            'Overdue': { id: 'kpiCardOverdue', cls: 'kpi-active-danger', label: 'Status: Overdue Tasks' }
+        };
+
+        Object.values(cardMap).forEach(cfg => {
+            const el = document.getElementById(cfg.id);
+            if (el) el.classList.remove(cfg.cls);
+        });
+
+        const banner = document.getElementById('kpiFilterBanner');
+        const bannerText = document.getElementById('kpiFilterBannerText');
+        if (activeKpiFilter !== 'All' && cardMap[activeKpiFilter]) {
+            const activeCfg = cardMap[activeKpiFilter];
+            const el = document.getElementById(activeCfg.id);
+            if (el) el.classList.add(activeCfg.cls);
+            if (banner && bannerText) {
+                bannerText.innerText = 'Filter Kartu: ' + activeCfg.label;
+                banner.classList.remove('d-none');
+                banner.classList.add('d-flex');
+            }
+        } else if (banner) {
+            banner.classList.add('d-none');
+            banner.classList.remove('d-flex');
+        }
+    }
+
+    function updateFilterBadge(catName) {
+        const indicator = document.getElementById('taskChartFilterIndicator');
+        const labelEl = document.getElementById('taskChartActiveLabel');
+        if (!indicator || !labelEl) return;
+        if (catName && catName !== 'All') {
+            labelEl.innerText = 'Filter Aktif: ' + catName;
+            indicator.classList.remove('d-none');
+        } else {
+            indicator.classList.add('d-none');
+        }
+    }
+
+    function applyCombinedClientFilters() {
+        const rows = document.querySelectorAll('#taskListTable tbody tr[data-task-category]');
+        let visibleCount = 0;
+
+        rows.forEach(row => {
+            const rowCat = row.dataset.taskCategory || '';
+            const rowStatus = row.dataset.taskStatus || '';
+            const isOverdue = row.dataset.taskOverdue === '1';
+
+            const matchCat = (activeClientCat === 'All' || rowCat === activeClientCat);
+            let matchKpi = true;
+            if (activeKpiFilter === 'Done') {
+                matchKpi = (rowStatus === 'Done');
+            } else if (activeKpiFilter === 'On Progress') {
+                matchKpi = (rowStatus === 'On Progress');
+            } else if (activeKpiFilter === 'PendingHold') {
+                matchKpi = (rowStatus === 'Pending' || rowStatus === 'Hold');
+            } else if (activeKpiFilter === 'Overdue') {
+                matchKpi = isOverdue;
+            }
+
+            if (matchCat && matchKpi) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        const clientEmptyRow = document.getElementById('clientEmptyTaskRow');
+        if (clientEmptyRow && rows.length > 0) {
+            if (visibleCount === 0) {
+                clientEmptyRow.classList.remove('d-none');
+            } else {
+                clientEmptyRow.classList.add('d-none');
+            }
+        }
+    }
+
+    window.filterTasksByKpi = function(kpiType) {
+        const statusSelect = document.getElementById('taskFilterStatusSelect');
+        const filterForm = document.getElementById('taskFilterForm');
+
+        if (serverActiveStatus !== 'All' && statusSelect && filterForm) {
+            statusSelect.value = 'All';
+            filterForm.submit();
+            return;
+        }
+
+        activeKpiFilter = (activeKpiFilter === kpiType) ? 'All' : kpiType;
+
+        if (statusSelect) {
+            if (activeKpiFilter === 'Done') statusSelect.value = 'Done';
+            else if (activeKpiFilter === 'On Progress') statusSelect.value = 'On Progress';
+            else if (activeKpiFilter === 'PendingHold') statusSelect.value = 'Pending';
+            else statusSelect.value = 'All';
+        }
+
+        updateKpiCardStyles();
+        applyCombinedClientFilters();
+        scrollToTaskList();
+    };
+
+    window.applyTaskCategoryFilterFromChart = function(categoryName) {
+        const catSelect = document.getElementById('taskFilterCategorySelect');
+        const filterForm = document.getElementById('taskFilterForm');
+
+        if (serverActiveCat !== 'All' && categoryName === 'All' && catSelect && filterForm) {
+            catSelect.value = 'All';
+            filterForm.submit();
+            return;
+        }
+
+        const rows = document.querySelectorAll('#taskListTable tbody tr[data-task-category]');
+        const hasMatch = categoryName === 'All' || Array.from(rows).some(r => r.dataset.taskCategory === categoryName);
+
+        if (!hasMatch && catSelect && filterForm) {
+            catSelect.value = categoryName;
+            filterForm.submit();
+            return;
+        }
+
+        activeClientCat = categoryName;
+        if (catSelect) catSelect.value = categoryName;
+
+        applyCombinedClientFilters();
+
+        if (chartInstance) {
+            const labels = chartInstance.data.labels;
+            chartInstance.data.datasets[0].backgroundColor = labels.map(lbl => {
+                if (categoryName === 'All') return '#0d6efd';
+                return lbl === categoryName ? '#0d6efd' : 'rgba(13, 110, 253, 0.25)';
+            });
+            chartInstance.update();
+        }
+
+        updateFilterBadge(categoryName);
+        if (categoryName !== 'All') {
+            scrollToTaskList();
+        }
+    };
+
+    window.resetTaskChartFilter = function() {
+        window.applyTaskCategoryFilterFromChart('All');
+    };
+
+    window.resetAllTaskQuickFilters = function() {
+        activeKpiFilter = 'All';
+        const statusSelect = document.getElementById('taskFilterStatusSelect');
+        if (statusSelect) statusSelect.value = 'All';
+        updateKpiCardStyles();
+        window.applyTaskCategoryFilterFromChart('All');
+    };
+
+    function renderTaskChart() {
+        const canvas = document.getElementById('taskCategoryChart');
+        const wrapper = document.getElementById('taskCategoryChartWrapper');
+        if (!canvas || !wrapper) return;
+
+        if (typeof Chart !== 'undefined' && Chart.getChart(canvas)) {
+            chartInstance = Chart.getChart(canvas);
+            return;
+        }
+
+        const countsMap = {};
+        document.querySelectorAll('#taskListTable tbody tr[data-task-category]').forEach(row => {
+            const cat = (row.dataset.taskCategory || 'Lainnya').trim();
+            countsMap[cat] = (countsMap[cat] || 0) + 1;
+        });
+
+        const sorted = Object.entries(countsMap)
+            .filter(([, c]) => c > 0)
+            .sort((a, b) => b[1] - a[1]);
+
+        if (sorted.length === 0) {
+            wrapper.innerHTML = '<div class="text-center text-muted small py-5">Belum ada data kategori task untuk ditampilkan pada grafik.</div>';
+            return;
+        }
+
+        const labels = sorted.map(e => e[0]);
+        const values = sorted.map(e => e[1]);
+
+        updateFilterBadge(serverActiveCat);
+
+        chartInstance = new Chart(canvas, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: 'Jumlah Task',
+                    data: values,
+                    backgroundColor: labels.map(lbl => (serverActiveCat === 'All' || lbl === serverActiveCat) ? '#0d6efd' : 'rgba(13, 110, 253, 0.25)'),
+                    borderRadius: 5,
+                    maxBarThickness: 48
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                onHover: (event, elements) => {
+                    if (event && event.native && event.native.target) {
+                        event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                    }
+                },
+                onClick: (event, elements) => {
+                    if (!elements || elements.length === 0) return;
+                    const clickedCategory = labels[elements[0].index];
+                    const nextCategory = (activeClientCat === clickedCategory) ? 'All' : clickedCategory;
+                    window.applyTaskCategoryFilterFromChart(nextCategory);
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            afterLabel: () => 'Klik untuk filter task kategori ini'
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { precision: 0 }
+                    }
+                }
+            }
+        });
+    }
+
+    function bootChart() {
+        if (typeof window.Chart !== 'undefined') {
+            renderTaskChart();
+        } else {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/chart.js';
+            s.onload = renderTaskChart;
+            document.head.appendChild(s);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootChart);
+    } else {
+        bootChart();
+    }
+})();
+</script>

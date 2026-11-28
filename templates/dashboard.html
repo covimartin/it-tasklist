@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="slate">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IT Tasklist & Asset Management</title>
+    <script>
+        (function() {
+            try {
+                var t = localStorage.getItem('it_task_center_theme') || 'slate';
+                var l = localStorage.getItem('it_task_center_lang') || 'id';
+                document.documentElement.setAttribute('data-theme', t);
+                document.documentElement.setAttribute('lang', l);
+            } catch (e) {}
+        })();
+    </script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=20261130b">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+<div class="app-shell">
+    <div id="mobileSidebarBackdrop" class="sidebar-backdrop d-lg-none" onclick="toggleMobileSidebar(false)"></div>
+    {% include "partials/_sidebar.html" %}
+
+    <div class="main-panel">
+        {% include "partials/_topbar.html" %}
+
+        <div class="content-body">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category }} alert-dismissible fade show py-2 small no-print" role="alert">
+                            {{ message }}
+                            <button type="button" class="btn-close py-2" data-bs-dismiss="alert"></button>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% if active_tab == 'credentials' and has_perm('credentials', 'view') %}
+                {% include "partials/_tab_credentials.html" %}
+            {% elif active_tab == 'hardware' %}
+                {% include "partials/_tab_hardware.html" %}
+            {% elif active_tab == 'notes' and has_perm('notes', 'view') %}
+                {% include "partials/_tab_notes.html" %}
+            {% elif active_tab == 'uptime_monitor' and has_perm('uptime_monitor', 'view') %}
+                {% include "partials/_tab_uptime.html" %}
+            {% elif active_tab == 'change_management' and has_perm('change_management', 'view') %}
+                {% include "partials/_tab_rfc.html" %}
+            {% elif active_tab == 'audit_logs' and role == 'super_admin' %}
+                {% include "partials/_tab_audit_logs.html" %}
+            {% elif active_tab == 'licenses' and has_perm('licenses', 'view') %}
+                {% include "partials/_tab_licenses.html" %}
+            {% elif active_tab == 'pm_schedule' and has_perm('pm_schedule', 'view') %}
+                {% include "partials/_tab_pm.html" %}
+            {% elif active_tab == 'contacts' and has_perm('contacts', 'view') %}
+                {% include "partials/_tab_contacts.html" %}
+            {% elif active_tab == 'incident_summary' and has_perm('incidents', 'view') %}
+                {% include "partials/_tab_incidents.html" %}
+            {% elif active_tab == 'users' and role == 'super_admin' %}
+                {% include "partials/_tab_users.html" %}
+            {% elif active_tab == 'no_access' %}
+                <div class="alert alert-warning shadow-sm border-0 mt-3">
+                    <h6 class="fw-bold mb-1"><i class="bi bi-shield-exclamation me-2"></i>Belum Ada Menu yang Diaktifkan</h6>
+                    <p class="small mb-0">Akun Anda saat ini belum diberikan izin akses ke menu mana pun. Silakan hubungi <strong>Super Admin</strong> untuk mengaktifkan hak akses menu Anda.</p>
+                </div>
+            {% else %}
+                {% include "partials/_tab_tasks.html" %}
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- Modal Ganti Password Akun Sendiri (Global di Topbar) -->
+<div class="modal fade" id="changePasswordModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('change_password') }}" class="modal-content">
+            <input type="hidden" name="return_tab" value="{{ active_tab }}">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Ganti Password ({{ username }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Password Saat Ini</label>
+                    <input type="password" name="current_password" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Password Baru (min. 6 karakter)</label>
+                    <input type="password" name="new_password" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Konfirmasi Password Baru</label>
+                    <input type="password" name="confirm_password" class="form-control" required>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Password</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script id="dashboardCtxJson" type="application/json">{{ {
+    'activeTab': active_tab,
+    'selectedHwSection': selected_hw_section,
+    'notesData': notes_data
+} | tojson }}</script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- BLOK 1: CORE UI (THEME, BAHASA ID/EN, SIDEBAR ACCORDION & MOBILE DRAWER) -->
+<script>
+var APP_STORAGE_THEME = 'it_task_center_theme';
+var APP_STORAGE_LANG = 'it_task_center_lang';
+
+function toggleMobileSidebar(forceOpen) {
+    var sb = document.getElementById('appSidebar');
+    var bd = document.getElementById('mobileSidebarBackdrop');
+    if (!sb) return;
+    var shouldOpen = (typeof forceOpen === 'boolean') ? forceOpen : !sb.classList.contains('mobile-open');
+    sb.classList.toggle('mobile-open', shouldOpen);
+    if (bd) bd.classList.toggle('show', shouldOpen);
+    document.body.style.overflow = shouldOpen ? 'hidden' : '';
+}
+
+var I18N_MAP_LOWER = {
+    'all task list': 'All Task List',
+    'ganti password': 'Change Password',
+    'cari task / pic / keterangan': 'Search Task / PIC / Notes',
+    'kategori': 'Category',
+    'semua kategori': 'All Categories',
+    '+ tambah task baru': '+ Add New Task',
+    'tambah task it baru': 'Add New IT Task',
+    'task / pekerjaan it': 'Task / IT Activity',
+    'keterangan': 'Notes / Remarks',
+    'simpan task': 'Save Task',
+    'simpan perubahan': 'Save Changes',
+    'aksi': 'Actions',
+    'dari tanggal': 'From Date',
+    'sampai tanggal': 'To Date',
+    'aset / perangkat': 'Asset / Device',
+    'semua aset': 'All Assets',
+    'semua vendor': 'All Vendors',
+    '+ catat incident baru': '+ Log New Incident',
+    'kelola target sla': 'Manage SLA Targets',
+    'kelola category & vendor': 'Manage Category & Vendor',
+    'nama target sla': 'SLA Target Name',
+    'cakupan monitoring': 'Monitoring Scope',
+    'aktual downtime': 'Actual Downtime',
+    'batas max downtime': 'Max Allowed Downtime',
+    'sisa kuota downtime': 'Remaining Allowance',
+    'waktu kejadian': 'Incident Time',
+    'durasi progress': 'Progress Duration',
+    'aset & system': 'Asset & System',
+    'vendor & eskalasi': 'Vendor & Escalation',
+    'tambah sub-menu': 'Add Sub-Menu',
+    'tambah sub-menu kredensial': 'Add Credential Sub-Menu',
+    'tambah kategori task': 'Add Task Category',
+    'simpan': 'Save',
+    'hapus': 'Delete',
+    'total lisensi & kontrak': 'Total Licenses & Contracts',
+    'expiring soon (≤ 30 hari)': 'Expiring Soon (<= 30 Days)',
+    'expired / kedaluwarsa': 'Expired',
+    'daftar lisensi, ssl, domain & kontrak vendor': 'Licenses, SSL, Domains & Vendor Contracts List',
+    '+ tambah lisensi / kontrak': '+ Add License / Contract',
+    'kode': 'Code',
+    'tipe': 'Type',
+    'nama lisensi / kontrak': 'License / Contract Name',
+    'berlaku s/d': 'Valid Until',
+    'status masa berlaku': 'Expiry Status',
+    'distribusi pekerjaan per kategori (terbanyak ke terkecil)': 'Task Distribution by Category (Highest to Lowest)',
+    '(klik salah satu batang grafik untuk menyaring daftar task)': '(Click any chart bar to filter the task list)',
+    'kosongkan jika target selesai belum ditentukan.': 'Leave blank if target completion is not set yet.',
+    'belum ada data task sesuai filter.': 'No task records found for the selected filter.'
+};
+
+var I18N_PLACEHOLDERS_EN = {
+    'Ketik kata kunci...': 'Type keywords...',
+    'Nama kategori...': 'Category name...',
+    'Nama sub-menu...': 'Sub-menu name...',
+    'Kategori baru...': 'New category...',
+    'Vendor baru...': 'New vendor...',
+    'Otomatis terisi jika memilih aset...': 'Auto-filled when an asset is selected...'
+};
+
+var originalTextNodes = new WeakMap();
+var originalPlaceholders = new WeakMap();
+
+function setAppTheme(themeName) {
+    var validThemes = ['slate', 'midnight', 'emerald', 'indigo', 'nordic'];
+    var chosen = validThemes.indexOf(themeName) !== -1 ? themeName : 'slate';
+    document.documentElement.setAttribute('data-theme', chosen);
+    try { localStorage.setItem(APP_STORAGE_THEME, chosen); } catch (e) {}
+    var sel = document.getElementById('appThemeSelector');
+    if (sel && sel.value !== chosen) sel.value = chosen;
+}
+
+function applyLanguageToDom(lang) {
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+    var node;
+    while ((node = walker.nextNode())) {
+        var parentTag = node.parentElement ? node.parentElement.tagName : '';
+        if (parentTag === 'SCRIPT' || parentTag === 'STYLE' || parentTag === 'TEXTAREA') continue;
+
+        var raw = node.nodeValue;
+        var trimmed = raw.trim();
+        if (!trimmed) continue;
+
+        if (!originalTextNodes.has(node)) {
+            originalTextNodes.set(node, raw);
+        }
+        var origRaw = originalTextNodes.get(node);
+        var origTrimmed = origRaw.trim();
+        var translated = I18N_MAP_LOWER[origTrimmed.toLowerCase()];
+
+        if (lang === 'en' && translated) {
+            node.nodeValue = origRaw.replace(origTrimmed, translated);
+        } else if (lang === 'id') {
+            node.nodeValue = origRaw;
+        }
+    }
+
+    var inputs = document.querySelectorAll('input[placeholder], textarea[placeholder]');
+    for (var i = 0; i < inputs.length; i++) {
+        var el = inputs[i];
+        if (!originalPlaceholders.has(el)) {
+            originalPlaceholders.set(el, el.getAttribute('placeholder') || '');
+        }
+        var origPh = originalPlaceholders.get(el);
+        if (lang === 'en' && I18N_PLACEHOLDERS_EN[origPh]) {
+            el.setAttribute('placeholder', I18N_PLACEHOLDERS_EN[origPh]);
+        } else if (lang === 'id') {
+            el.setAttribute('placeholder', origPh);
+        }
+    }
+}
+
+function setAppLanguage(lang) {
+    var chosen = (lang === 'en') ? 'en' : 'id';
+    document.documentElement.setAttribute('lang', chosen);
+    try { localStorage.setItem(APP_STORAGE_LANG, chosen); } catch (e) {}
+    var sel = document.getElementById('appLangSelector');
+    if (sel && sel.value !== chosen) sel.value = chosen;
+    applyLanguageToDom(chosen);
+}
+
+var SIDEBAR_ACCORDION_GROUPS = [
+    { id: 'taskSubCategoriesContainer', icons: ['taskToggleIcon'], key: 'it_task_menu_tasks' },
+    { id: 'hwSubMenuContainer', icons: ['hwToggleIcon'], key: 'it_task_menu_hw' },
+    { id: 'swSubMenuContainer', icons: ['swToggleIcon'], key: 'it_task_menu_sw' },
+    { id: 'credSubMenuContainer', icons: ['credToggleIcon', 'credFolderChevron'], key: 'it_task_menu_cred' }
+];
+
+function setSidebarSectionState(sec, isOpen) {
+    var el = document.getElementById(sec.id);
+    if (!el) return;
+    el.style.setProperty('display', isOpen ? 'block' : 'none', 'important');
+    try { localStorage.setItem(sec.key, isOpen ? 'open' : 'closed'); } catch (e) {}
+
+    var icons = sec.icons || [];
+    for (var i = 0; i < icons.length; i++) {
+        var ic = document.getElementById(icons[i]);
+        if (ic) {
+            if (isOpen) {
+                ic.classList.remove('bi-chevron-right');
+                ic.classList.add('bi-chevron-down');
+            } else {
+                ic.classList.remove('bi-chevron-down');
+                ic.classList.add('bi-chevron-right');
+            }
+        }
+    }
+}
+
+function togglePersistentSection(containerId) {
+    var container = document.getElementById(containerId);
+    if (!container) return;
+    var currentlyHidden = getComputedStyle(container).display === 'none';
+    for (var i = 0; i < SIDEBAR_ACCORDION_GROUPS.length; i++) {
+        var sec = SIDEBAR_ACCORDION_GROUPS[i];
+        setSidebarSectionState(sec, sec.id === containerId ? currentlyHidden : false);
+    }
+}
+
+function openAddHwCatModal(sectionName) {
+    toggleMobileSidebar(false);
+    var secInput = document.getElementById('addHwCatSectionInput');
+    var titleEl = document.getElementById('addHwCatModalTitle');
+    var modalEl = document.getElementById('addHwCatModal');
+    if (secInput) secInput.value = sectionName;
+    if (titleEl) titleEl.innerText = 'Tambah Sub-Menu ' + sectionName;
+    if (modalEl) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    var savedTheme = 'slate';
+    var savedLang = 'id';
+    try {
+        savedTheme = localStorage.getItem(APP_STORAGE_THEME) || 'slate';
+        savedLang = localStorage.getItem(APP_STORAGE_LANG) || 'id';
+    } catch (e) {}
+    setAppTheme(savedTheme);
+    setAppLanguage(savedLang);
+
+    // Tutup drawer mobile otomatis saat menu link diklik atau layar diperbesar
+    var sideLinks = document.querySelectorAll('#appSidebar .sidebar-link');
+    for (var k = 0; k < sideLinks.length; k++) {
+        sideLinks[k].addEventListener('click', function() {
+            toggleMobileSidebar(false);
+        });
+    }
+    window.addEventListener('resize', function() {
+        if (window.innerWidth >= 992) toggleMobileSidebar(false);
+    });
+
+    var ctx = { activeTab: 'tasks', selectedHwSection: 'All' };
+    try {
+        var rawEl = document.getElementById('dashboardCtxJson');
+        if (rawEl && rawEl.textContent) ctx = JSON.parse(rawEl.textContent);
+    } catch (e) {}
+
+    var activeTab = ctx.activeTab || 'tasks';
+    var selectedHwSection = ctx.selectedHwSection || 'All';
+    var openId = null;
+
+    if (activeTab === 'tasks') openId = 'taskSubCategoriesContainer';
+    else if (activeTab === 'hardware' && selectedHwSection === 'Hardware') openId = 'hwSubMenuContainer';
+    else if (activeTab === 'hardware' && selectedHwSection === 'Software') openId = 'swSubMenuContainer';
+    else if (activeTab === 'credentials') openId = 'credSubMenuContainer';
+    else {
+        for (var i = 0; i < SIDEBAR_ACCORDION_GROUPS.length; i++) {
+            try {
+                if (localStorage.getItem(SIDEBAR_ACCORDION_GROUPS[i].key) === 'open') {
+                    openId = SIDEBAR_ACCORDION_GROUPS[i].id;
+                    break;
+                }
+            } catch (e) {}
+        }
+    }
+
+    for (var j = 0; j < SIDEBAR_ACCORDION_GROUPS.length; j++) {
+        setSidebarSectionState(SIDEBAR_ACCORDION_GROUPS[j], SIDEBAR_ACCORDION_GROUPS[j].id === openId);
+    }
+});
+</script>
+
+<!-- BLOK 2: VAULT, QR LABEL & NOTES WORKSPACE -->
+<script>
+var pendingRevealCredId = null;
+var pendingRevealCopyOnly = false;
+var revealedCache = {};
+
+function revealCredSecret(credId, criticality, copyOnly) {
+    var maskEl = document.getElementById('credMask' + credId);
+    var eyeEl = document.getElementById('credEye' + credId);
+    var box2fa = document.getElementById('cred2faBox' + credId);
+
+    if (!copyOnly && revealedCache[credId]) {
+        delete revealedCache[credId];
+        if (maskEl) maskEl.innerText = '••••••••••••';
+        if (eyeEl) {
+            eyeEl.classList.remove('bi-eye-slash');
+            eyeEl.classList.add('bi-eye');
+        }
+        if (box2fa) box2fa.classList.add('d-none');
+        return;
+    }
+
+    if (criticality === 'Critical') {
+        pendingRevealCredId = credId;
+        pendingRevealCopyOnly = copyOnly;
+        document.getElementById('criticalVerifyPwInput').value = '';
+        document.getElementById('criticalAuthError').classList.add('d-none');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('criticalAuthModal')).show();
+        return;
+    }
+
+    executeRevealRequest(credId, '', copyOnly);
+}
+
+function submitCriticalReveal() {
+    var pwVal = document.getElementById('criticalVerifyPwInput').value;
+    if (!pwVal) return;
+    executeRevealRequest(pendingRevealCredId, pwVal, pendingRevealCopyOnly);
+}
+
+function executeRevealRequest(credId, verifyPassword, copyOnly) {
+    fetch('/reveal_credential/' + credId, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verify_password: verifyPassword })
+    })
+    .then(function(res) {
+        return res.json().then(function(data) {
+            return { ok: res.ok, data: data };
+        });
+    })
+    .then(function(result) {
+        var data = result.data;
+        if (!result.ok || !data.ok) {
+            var errEl = document.getElementById('criticalAuthError');
+            if (errEl) {
+                errEl.innerText = data.error || 'Gagal verifikasi';
+                errEl.classList.remove('d-none');
+            } else {
+                alert(data.error || 'Akses ditolak');
+            }
+            return;
+        }
+
+        var modalEl = document.getElementById('criticalAuthModal');
+        if (modalEl) {
+            var inst = bootstrap.Modal.getInstance(modalEl);
+            if (inst) inst.hide();
+        }
+
+        if (copyOnly) {
+            navigator.clipboard.writeText(data.password);
+            alert('Password berhasil disalin ke clipboard (Aktivitas tercatat di Audit Trail).');
+        } else {
+            revealedCache[credId] = data.password;
+            var maskEl = document.getElementById('credMask' + credId);
+            var eyeEl = document.getElementById('credEye' + credId);
+            var box2fa = document.getElementById('cred2faBox' + credId);
+            var val2fa = document.getElementById('cred2faVal' + credId);
+            if (maskEl) maskEl.innerText = data.password;
+            if (eyeEl) {
+                eyeEl.classList.remove('bi-eye');
+                eyeEl.classList.add('bi-eye-slash');
+            }
+            if (data.secret_2fa && box2fa && val2fa) {
+                val2fa.innerText = data.secret_2fa;
+                box2fa.classList.remove('d-none');
+            }
+        }
+    });
+}
+
+function openQrLabelModal(assetTag, hostname, ipAddr, location) {
+    var canvasDiv = document.getElementById('qrCodeCanvas');
+    if (!canvasDiv) return;
+    canvasDiv.innerHTML = '';
+    var qrPayload = 'ASSET: ' + assetTag + ' | HOST: ' + hostname + ' | IP: ' + ipAddr + ' | LOC: ' + location;
+    new QRCode(canvasDiv, { text: qrPayload, width: 136, height: 136 });
+    document.getElementById('qrTagText').innerText = assetTag;
+    document.getElementById('qrHostText').innerText = hostname;
+    document.getElementById('qrIpLocText').innerText = ipAddr + ' - ' + location;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('qrLabelModal')).show();
+}
+
+function printQrSticker() {
+    var content = document.getElementById('printableQrSticker').innerHTML;
+    var win = window.open('', '_blank', 'width=400,height=450');
+    var htmlStr = '<html><head><title>Print QR Asset Sticker</title></head>' +
+        '<body style="text-align:center;font-family:sans-serif;padding-top:20px;">' +
+        content +
+        '<scr' + 'ipt>window.onload=function(){window.print();window.close();};</scr' + 'ipt>' +
+        '</body></html>';
+    win.document.write(htmlStr);
+    win.document.close();
+}
+
+var allNotes = [];
+var openTabIds = [];
+var activeNoteId = null;
+var noteSaveTimer = null;
+
+function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, function(m) {
+        return { '&': '&', '<': '<', '>': '>', '"': '"', "'": ''' }[m];
+    });
+}
+
+function initNotesWorkspace() {
+    var fileListEl = document.getElementById('notesFileList');
+    if (!fileListEl) return;
+    try {
+        var rawEl = document.getElementById('dashboardCtxJson');
+        if (rawEl && rawEl.textContent) {
+            var parsed = JSON.parse(rawEl.textContent);
+            allNotes = parsed.notesData || [];
+        }
+    } catch (e) {}
+
+    if (allNotes.length > 0) {
+        openTabIds = allNotes.slice(0, 3).map(function(n) { return n.id; });
+        activeNoteId = allNotes[0].id;
+    }
+    renderNotesExplorer();
+    renderNotesTabs();
+    loadActiveNoteToEditor();
+}
+
+function toggleNotesExplorer() {
+    var pane = document.getElementById('notesExplorerPane');
+    if (pane) pane.classList.toggle('collapsed');
+}
+
+function renderNotesExplorer() {
+    var listEl = document.getElementById('notesFileList');
+    if (!listEl) return;
+    var searchInp = document.getElementById('notesSearchInput');
+    var q = (searchInp ? searchInp.value : '').toLowerCase();
+    listEl.innerHTML = '';
+
+    var filtered = allNotes.filter(function(n) {
+        return n.title.toLowerCase().indexOf(q) !== -1 || (n.content || '').toLowerCase().indexOf(q) !== -1;
+    });
+
+    filtered.forEach(function(note) {
+        var div = document.createElement('div');
+        div.className = 'notes-file-item' + (note.id === activeNoteId ? ' active' : '');
+        div.innerHTML = '<div class="text-truncate small"><i class="bi bi-file-earmark-text text-primary me-1"></i><span class="fw-semibold">' + escapeHtml(note.title) + '</span></div>';
+        div.onclick = function() { openNoteTab(note.id); };
+        listEl.appendChild(div);
+    });
+}
+
+function renderNotesTabs() {
+    var tabBar = document.getElementById('notesTabBar');
+    if (!tabBar) return;
+    tabBar.innerHTML = '';
+
+    openTabIds.forEach(function(id) {
+        var note = allNotes.find(function(n) { return n.id === id; });
+        if (!note) return;
+        var tab = document.createElement('div');
+        tab.className = 'notes-tab' + (id === activeNoteId ? ' active' : '');
+        tab.innerHTML = '<span onclick="switchNoteTab(' + id + ')"><i class="bi bi-markdown text-info me-1"></i>' + escapeHtml(note.title) + '</span><i class="bi bi-x text-muted ms-1" onclick="closeNoteTab(event, ' + id + ')" title="Tutup Tab"></i>';
+        tabBar.appendChild(tab);
+    });
+
+    var addBtn = document.createElement('button');
+    addBtn.className = 'btn btn-sm btn-link text-decoration-none text-secondary px-2';
+    addBtn.innerHTML = '<i class="bi bi-plus-lg"></i>';
+    addBtn.title = 'Buat File Catatan Baru';
+    addBtn.onclick = createNewNoteFile;
+    tabBar.appendChild(addBtn);
+}
+
+function openNoteTab(noteId) {
+    if (openTabIds.indexOf(noteId) === -1) openTabIds.push(noteId);
+    activeNoteId = noteId;
+    renderNotesExplorer();
+    renderNotesTabs();
+    loadActiveNoteToEditor();
+}
+
+function switchNoteTab(noteId) {
+    activeNoteId = noteId;
+    renderNotesExplorer();
+    renderNotesTabs();
+    loadActiveNoteToEditor();
+}
+
+function closeNoteTab(ev, noteId) {
+    ev.stopPropagation();
+    openTabIds = openTabIds.filter(function(id) { return id !== noteId; });
+    if (activeNoteId === noteId) {
+        activeNoteId = openTabIds.length > 0 ? openTabIds[openTabIds.length - 1] : null;
+    }
+    renderNotesExplorer();
+    renderNotesTabs();
+    loadActiveNoteToEditor();
+}
+
+function loadActiveNoteToEditor() {
+    var titleInput = document.getElementById('activeNoteTitleInput');
+    var textarea = document.getElementById('noteContentTextarea');
+    var metaEl = document.getElementById('noteMetaText');
+    if (!titleInput || !textarea) return;
+
+    var note = allNotes.find(function(n) { return n.id === activeNoteId; });
+    if (!note) {
+        titleInput.value = '';
+        titleInput.disabled = true;
+        textarea.value = '';
+        textarea.disabled = true;
+        if (metaEl) metaEl.innerText = 'Tidak ada tab aktif';
+        updateNoteStats('');
+        renderNotePreview('');
+        return;
+    }
+
+    titleInput.disabled = false;
+    textarea.disabled = false;
+    titleInput.value = note.title;
+    textarea.value = note.content || '';
+    if (metaEl) metaEl.innerText = 'Terakhir diubah: ' + (note.updated_at || '-') + ' oleh ' + (note.updated_by || '-');
+    updateNoteStats(note.content || '');
+    renderNotePreview(note.content || '');
+}
+
+function handleNoteInput() {
+    var textarea = document.getElementById('noteContentTextarea');
+    var badge = document.getElementById('noteSaveStatusBadge');
+    var note = allNotes.find(function(n) { return n.id === activeNoteId; });
+    if (!note || !textarea) return;
+
+    note.content = textarea.value;
+    updateNoteStats(note.content);
+    renderNotePreview(note.content);
+    if (badge) {
+        badge.className = 'badge bg-warning text-dark';
+        badge.innerText = 'Menyimpan...';
+    }
+
+    clearTimeout(noteSaveTimer);
+    noteSaveTimer = setTimeout(function() {
+        fetch('/save_note/' + note.id, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: note.title, content: note.content })
+        })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.ok) {
+                note.updated_at = data.updated_at;
+                note.updated_by = data.updated_by;
+                if (badge) {
+                    badge.className = 'badge bg-success';
+                    badge.innerText = 'Tersimpan';
+                }
+                var metaEl = document.getElementById('noteMetaText');
+                if (metaEl) metaEl.innerText = 'Terakhir diubah: ' + data.updated_at + ' oleh ' + data.updated_by;
+            }
+        });
+    }, 650);
+}
+
+function renameActiveNoteFromInput() {
+    var titleInput = document.getElementById('activeNoteTitleInput');
+    var note = allNotes.find(function(n) { return n.id === activeNoteId; });
+    if (!note || !titleInput) return;
+    var newTitle = titleInput.value.trim();
+    if (!newTitle || newTitle === note.title) return;
+
+    fetch('/rename_note/' + note.id, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: newTitle })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (data.ok) {
+            note.title = data.title;
+            renderNotesExplorer();
+            renderNotesTabs();
+        }
+    });
+}
+
+function createNewNoteFile() {
+    var defaultName = 'Catatan_IT_' + (allNotes.length + 1) + '.md';
+    var fileName = prompt('Nama file catatan baru (.md / .txt):', defaultName);
+    if (!fileName) return;
+
+    fetch('/add_note', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: fileName })
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (data.ok && data.note) {
+            allNotes.unshift(data.note);
+            openNoteTab(data.note.id);
+        }
+    });
+}
+
+function deleteActiveNote() {
+    var note = allNotes.find(function(n) { return n.id === activeNoteId; });
+    if (!note) return;
+    if (!confirm('Hapus permanen file "' + note.title + '"?')) return;
+
+    fetch('/delete_note/' + note.id, { method: 'POST' })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (data.ok) {
+            allNotes = allNotes.filter(function(n) { return n.id !== note.id; });
+            openTabIds = openTabIds.filter(function(id) { return id !== note.id; });
+            activeNoteId = openTabIds.length > 0 ? openTabIds[openTabIds.length - 1] : (allNotes.length > 0 ? allNotes[0].id : null);
+            if (activeNoteId && openTabIds.indexOf(activeNoteId) === -1) openTabIds.push(activeNoteId);
+            renderNotesExplorer();
+            renderNotesTabs();
+            loadActiveNoteToEditor();
+        }
+    });
+}
+
+function downloadActiveNote() {
+    if (!activeNoteId) return;
+    window.location.href = '/export_note/' + activeNoteId;
+}
+
+function setNoteViewMode(mode) {
+    var editCol = document.getElementById('noteEditCol');
+    var prevCol = document.getElementById('notePreviewCol');
+    var bEdit = document.getElementById('btnModeEdit');
+    var bSplit = document.getElementById('btnModeSplit');
+    var bPrev = document.getElementById('btnModePreview');
+    if (!editCol || !prevCol) return;
+
+    [bEdit, bSplit, bPrev].forEach(function(b) { if (b) b.classList.remove('active'); });
+    if (mode === 'edit') {
+        editCol.className = 'col-12';
+        prevCol.className = 'd-none';
+        if (bEdit) bEdit.classList.add('active');
+    } else if (mode === 'split') {
+        editCol.className = 'col-12 col-md-6';
+        prevCol.className = 'col-12 col-md-6 border-top border-md-top-0 border-md-start';
+        if (bSplit) bSplit.classList.add('active');
+    } else {
+        editCol.className = 'd-none';
+        prevCol.className = 'col-12';
+        if (bPrev) bPrev.classList.add('active');
+    }
+}
+
+function updateNoteStats(text) {
+    var statsEl = document.getElementById('noteStatsText');
+    if (!statsEl) return;
+    var trimmed = (text || '').trim();
+    var words = trimmed ? trimmed.split(/\s+/).length : 0;
+    statsEl.innerText = words + ' kata | ' + (text || '').length + ' karakter';
+}
+
+function renderNotePreview(mdText) {
+    var prevEl = document.getElementById('notePreviewRender');
+    if (!prevEl) return;
+    if (typeof marked !== 'undefined') {
+        prevEl.innerHTML = marked.parse(mdText || '*Catatan kosong*');
+    } else {
+        prevEl.innerText = mdText || '';
+    }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    var addModal = document.getElementById('addTaskModal');
+    if (addModal) {
+        addModal.addEventListener('show.bs.modal', function() {
+            var startInput = document.getElementById('addTaskStartDateTime');
+            var endInput = document.getElementById('addTaskEndDateTime');
+            var now = new Date();
+            var pad = function(n) { return String(n).padStart(2, '0'); };
+            var toLocalInput = function(d) {
+                return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+            };
+            if (startInput && !startInput.value) startInput.value = toLocalInput(now);
+            if (endInput) endInput.value = '';
+        });
+    }
+    initNotesWorkspace();
+});
+</script>
+</body>
+</html>

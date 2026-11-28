@@ -1,0 +1,996 @@
+<div class="card shadow-sm border-0 mb-3 no-print">
+    <div class="card-body py-3">
+        <form id="incidentFilterForm" method="GET" action="{{ url_for('dashboard') }}" class="row g-2 align-items-end">
+            <input type="hidden" name="tab" value="incident_summary">
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Dari Tanggal</label>
+                <input type="date" id="filterIncStart" name="inc_start" value="{{ inc_start }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Sampai Tanggal</label>
+                <input type="date" id="filterIncEnd" name="inc_end" value="{{ inc_end }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Issue Category</label>
+                <select id="filterIncCat" name="inc_cat" class="form-select form-select-sm">
+                    <option value="All" {% if inc_cat == 'All' %}selected{% endif %}>Semua Kategori</option>
+                    {% for cname in inc_analytics.incident_categories %}
+                    <option value="{{ cname }}" {% if inc_cat == cname %}selected{% endif %}>{{ cname }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Aset / Perangkat</label>
+                <select id="filterIncAsset" name="inc_asset" class="form-select form-select-sm">
+                    <option value="All" {% if inc_asset == 'All' %}selected{% endif %}>Semua Aset</option>
+                    <option value="linked" {% if inc_asset == 'linked' %}selected{% endif %}>Semua Terhubung Aset</option>
+                    {% for hw in all_hardware_list %}
+                    <option value="{{ hw.id }}" {% if inc_asset == (hw.id|string) %}selected{% endif %}>{{ hw.hostname }} ({{ hw.ip_address }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Vendor / Team</label>
+                <select id="filterIncVendor" name="inc_vendor" class="form-select form-select-sm">
+                    <option value="All" {% if inc_vendor == 'All' %}selected{% endif %}>Semua Vendor</option>
+                    {% for vname in inc_analytics.incident_vendors %}
+                    <option value="{{ vname }}" {% if inc_vendor == vname %}selected{% endif %}>{{ vname }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2 d-flex gap-1 flex-wrap">
+                <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-funnel"></i> Filter</button>
+                <a href="{{ url_for('dashboard', tab='incident_summary') }}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            </div>
+        </form>
+
+        <hr class="my-2">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex gap-2 flex-wrap">
+                {% if role == 'super_admin' %}
+                <button class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#addIncidentModal">+ Catat Incident Baru</button>
+                <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#manageSlaTargetModal"><i class="bi bi-speedometer2"></i> Kelola Target SLA</button>
+                <button class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#manageIncMasterModal"><i class="bi bi-gear"></i> Kelola Category & Vendor</button>
+                {% endif %}
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <a href="{{ url_for('export_incident_csv', inc_start=inc_start, inc_end=inc_end, inc_cat=inc_cat, inc_vendor=inc_vendor, inc_month=inc_month, inc_esc=inc_esc, inc_asset=inc_asset) }}" class="btn btn-outline-success btn-sm"><i class="bi bi-file-earmark-excel"></i> CSV</a>
+                <a href="{{ url_for('export_incident_pdf', inc_start=inc_start, inc_end=inc_end, inc_cat=inc_cat, inc_vendor=inc_vendor, inc_month=inc_month, inc_esc=inc_esc, inc_asset=inc_asset) }}" class="btn btn-outline-danger btn-sm"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+                <button type="button" onclick="window.print()" class="btn btn-outline-dark btn-sm"><i class="bi bi-printer"></i> Print</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-6 col-md-3 col-xl">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">Total Incidents</div>
+                <div class="fs-4 fw-bold text-dark">{{ inc_analytics.kpis.total_incidents }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3 col-xl">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-success">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">Closed Incidents</div>
+                <div class="fs-4 fw-bold text-success">{{ inc_analytics.kpis.closed_incidents }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3 col-xl">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">Open / In Progress</div>
+                <div class="fs-4 fw-bold text-warning">{{ inc_analytics.kpis.open_in_progress }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3 col-xl">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-info">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">Avg. Progress</div>
+                <div class="fs-5 fw-bold text-info mt-1">{{ inc_analytics.kpis.avg_progress_label }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3 col-xl">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-danger">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">High / Critical</div>
+                <div class="fs-4 fw-bold text-danger">{{ inc_analytics.kpis.high_critical }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3 col-xl">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-secondary">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">Closure Rate</div>
+                <div class="fs-4 fw-bold text-dark">{{ inc_analytics.kpis.closure_rate }}%</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-3">
+    <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="fw-bold small text-uppercase text-dark"><i class="bi bi-speedometer2 text-primary me-1"></i> SLA Uptime & Downtime Allowance Monitor ({{ inc_analytics.sla_period_label }})</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Nama Target SLA</th>
+                    <th>Cakupan Monitoring</th>
+                    <th class="text-center">Target SLA</th>
+                    <th class="text-center">High/Crit Inc</th>
+                    <th class="text-center">Aktual Downtime</th>
+                    <th class="text-center">Batas Max Downtime</th>
+                    <th class="text-center">Sisa Kuota Downtime</th>
+                    <th class="text-center">Actual Uptime</th>
+                    <th class="text-center">Status SLA</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sr in inc_analytics.sla_rows %}
+                <tr>
+                    <td class="fw-bold text-dark">{{ sr.name }}</td>
+                    <td class="small text-muted">{{ sr.scope_label }}</td>
+                    <td class="text-center fw-bold">{{ sr.sla_percent }}%</td>
+                    <td class="text-center">{{ sr.incident_count }}</td>
+                    <td class="text-center fw-bold text-danger">{{ sr.downtime_label }}</td>
+                    <td class="text-center text-muted">{{ sr.max_allowed_label }}</td>
+                    <td class="text-center fw-bold {% if sr.status_badge == 'danger' %}text-danger{% elif sr.status_badge == 'warning' %}text-warning{% else %}text-success{% endif %}">{{ sr.remaining_label }}</td>
+                    <td class="text-center fw-bold">{{ sr.actual_uptime }}%</td>
+                    <td class="text-center">
+                        <span class="badge bg-{{ sr.status_badge }} {% if sr.status_badge == 'warning' %}text-dark{% endif %}">{{ sr.sla_status }}</span>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-3 small">Belum ada Target SLA dikonfigurasi.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
+                <span class="fw-bold small text-uppercase text-muted">Incidents by Issue Category</span>
+                <span class="badge bg-light text-primary border" style="font-size: 0.7rem;">
+                    <i class="bi bi-hand-index-thumb me-1"></i>Klik batang grafik untuk filter
+                </span>
+            </div>
+            <div class="card-body">
+                <div style="height: 210px; position: relative;">
+                    <canvas id="incCategoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card shadow-sm border-0 h-100">
+            <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center flex-wrap gap-1">
+                <span class="fw-bold small text-uppercase text-muted">Weekly Incident Trend (Open vs Closed)</span>
+                <span class="badge bg-light text-primary border" style="font-size: 0.7rem;">
+                    <i class="bi bi-hand-index-thumb me-1"></i>Klik titik grafik untuk filter
+                </span>
+            </div>
+            <div class="card-body">
+                <div style="height: 210px; position: relative;">
+                    <canvas id="incWeeklyChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="incidentLogSection" class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="fw-bold text-dark"><i class="bi bi-list-ul text-danger me-2"></i> Incident Log Details</span>
+            {% if inc_cat and inc_cat != 'All' %}
+            <span class="badge bg-primary-subtle text-primary border d-inline-flex align-items-center gap-1">
+                Kategori: {{ inc_cat }}
+                <a href="{{ url_for('dashboard', tab='incident_summary', inc_start=inc_start, inc_end=inc_end, inc_vendor=inc_vendor, inc_asset=inc_asset) }}#incidentLogSection" class="text-danger text-decoration-none fw-bold ms-1" title="Hapus Filter Kategori">×</a>
+            </span>
+            {% endif %}
+            <span id="chartClientFilterBadge" class="badge bg-warning text-dark d-none align-items-center gap-1">
+                <span id="chartClientFilterText"></span>
+                <button type="button" class="btn-close btn-close-sm ms-1" style="font-size: 0.55rem;" onclick="clearClientChartFilter()" title="Reset Filter Grafik"></button>
+            </span>
+        </div>
+        <span id="incidentRecordCounter" class="badge bg-secondary">{{ inc_analytics.incidents|length }} Records</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>Incident ID</th>
+                    <th>Waktu Kejadian</th>
+                    <th>Durasi Progress</th>
+                    <th>Aset & System</th>
+                    <th>Category & Description</th>
+                    <th>Vendor & Eskalasi</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody id="incidentLogTbody">
+                {% for inc in inc_analytics.incidents %}
+                {% set esc_lvl = inc.escalation_level or 'L1 - Internal IT' %}
+                {% set esc_badge = inc_analytics.escalation_color_map.get(esc_lvl, 'secondary') %}
+                <tr class="incident-log-row"
+                    data-category="{{ inc.issue_category }}"
+                    data-status="{{ inc.status }}"
+                    data-date="{{ inc.incident_at.strftime('%Y-%m-%d') }}">
+                    <td class="fw-bold text-nowrap">{{ inc.incident_code }}</td>
+                    <td class="small text-nowrap">{{ inc.incident_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td class="text-nowrap">
+                        <span class="badge {% if inc.status == 'Closed' %}bg-light text-dark border{% else %}bg-warning text-dark{% endif %}">
+                            <i class="bi bi-stopwatch"></i> {{ inc.get_progress_duration() }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if inc.hardware %}
+                        <span class="badge bg-info text-dark mb-1"><i class="bi bi-hdd-network me-1"></i>{{ inc.hardware.hostname }}</span>
+                        {% endif %}
+                        <div class="fw-bold text-dark small">{{ inc.system_app }}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">{{ inc.location }}</div>
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary mb-1">{{ inc.issue_category }}</span>
+                        <div class="small">{{ inc.issue_description }}</div>
+                    </td>
+                    <td>
+                        <div class="small fw-semibold">{{ inc.vendor }}</div>
+                        <span class="badge bg-{{ esc_badge }} {% if esc_badge in ['info', 'warning'] %}text-dark{% endif %}">{{ esc_lvl }}</span>
+                    </td>
+                    <td>
+                        <span class="badge {% if inc.priority == 'Critical' %}bg-dark{% elif inc.priority == 'High' %}bg-danger{% elif inc.priority == 'Medium' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">
+                            {{ inc.priority }}
+                        </span>
+                    </td>
+                    <td>
+                        <span class="badge {% if inc.status == 'Closed' %}bg-success{% elif inc.status == 'In Progress' %}bg-primary{% else %}bg-danger{% endif %}">
+                            {{ inc.status }}
+                        </span>
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            <a href="{{ url_for('incident_to_task', inc_id=inc.id) }}" class="btn btn-sm btn-outline-success" title="Buat Task Follow-Up dari Incident ini" onclick="return confirm('Buat Task Follow-Up dari {{ inc.incident_code }} ke Daftar Pekerjaan IT?')">
+                                <i class="bi bi-arrow-right-square"></i>
+                            </a>
+                            {% if role == 'super_admin' %}
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editIncidentModal{{ inc.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            <a href="{{ url_for('delete_incident', inc_id=inc.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus {{ inc.incident_code }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada data incident pada filter ini.</td></tr>
+                {% endfor %}
+                <tr id="incidentEmptyClientRow" class="d-none">
+                    <td colspan="9" class="text-center text-muted py-4">Tidak ada data incident yang cocok dengan pilihan grafik.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if role == 'super_admin' %}
+<div class="modal fade" id="addIncidentModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('add_incident') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Catat Incident Baru ({{ next_incident_code }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Waktu Kejadian</label>
+                        <input type="datetime-local" name="incident_at" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Waktu Selesai (Opsional)</label>
+                        <input type="datetime-local" name="solved_at" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select">
+                            <option value="Open">Open</option>
+                            <option value="In Progress">In Progress</option>
+                            <option value="Closed">Closed</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Perangkat / Aset Terdampak (Opsional)</label>
+                    <select name="hardware_id" class="form-select">
+                        <option value="">-- Umum / Non-Specific Asset --</option>
+                        {% for hw in all_hardware_list %}
+                        <option value="{{ hw.id }}">{{ hw.hostname }} ({{ hw.category }} - {{ hw.ip_address }} - {{ hw.location }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">System / Application</label>
+                        <input type="text" name="system_app" class="form-control" placeholder="Otomatis terisi jika memilih aset...">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Location</label>
+                        <input type="text" name="location" class="form-control" placeholder="Otomatis terisi jika memilih aset...">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Issue Category</label>
+                        <select name="issue_category" class="form-select">
+                            {% for cname in inc_analytics.incident_categories %}
+                            <option value="{{ cname }}">{{ cname }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Vendor / Team</label>
+                        <select name="vendor" class="form-select">
+                            {% for vname in inc_analytics.incident_vendors %}
+                            <option value="{{ vname }}">{{ vname }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Priority</label>
+                        <select name="priority" class="form-select">
+                            <option value="Low">Low</option>
+                            <option value="Medium" selected>Medium</option>
+                            <option value="High">High</option>
+                            <option value="Critical">Critical</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Level Eskalasi</label>
+                        <select name="escalation_level" class="form-select">
+                            {% for elvl in inc_analytics.escalation_levels %}
+                            <option value="{{ elvl }}">{{ elvl }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">PIC Eskalasi</label>
+                        <input type="text" name="escalation_pic" class="form-control">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Deskripsi Incident</label>
+                    <textarea name="issue_description" rows="2" class="form-control" required></textarea>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Root Cause</label>
+                        <input type="text" name="root_cause" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Action Taken</label>
+                        <input type="text" name="action_taken" class="form-control">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-danger btn-sm px-3">Simpan Incident</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for inc in inc_analytics.incidents %}
+<div class="modal fade" id="editIncidentModal{{ inc.id }}" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="POST" action="{{ url_for('edit_incident', inc_id=inc.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit {{ inc.incident_code }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Waktu Kejadian</label>
+                        <input type="datetime-local" name="incident_at" value="{{ inc.incident_at.strftime('%Y-%m-%dT%H:%M') }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Waktu Selesai</label>
+                        <input type="datetime-local" name="solved_at" value="{{ inc.solved_at.strftime('%Y-%m-%dT%H:%M') if inc.solved_at else '' }}" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Status</label>
+                        <select name="status" class="form-select">
+                            {% for st in ['Open', 'In Progress', 'Closed'] %}
+                            <option value="{{ st }}" {% if inc.status == st %}selected{% endif %}>{{ st }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Perangkat / Aset Terdampak</label>
+                    <select name="hardware_id" class="form-select">
+                        <option value="">-- Umum / Non-Specific Asset --</option>
+                        {% for hw in all_hardware_list %}
+                        <option value="{{ hw.id }}" {% if inc.hardware_id == hw.id %}selected{% endif %}>{{ hw.hostname }} ({{ hw.category }} - {{ hw.ip_address }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">System / Application</label>
+                        <input type="text" name="system_app" value="{{ inc.system_app }}" class="form-control" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Location</label>
+                        <input type="text" name="location" value="{{ inc.location }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-4">
+                        <label class="form-label">Issue Category</label>
+                        <select name="issue_category" class="form-select">
+                            {% for cname in inc_analytics.incident_categories %}
+                            <option value="{{ cname }}" {% if inc.issue_category == cname %}selected{% endif %}>{{ cname }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Vendor / Team</label>
+                        <select name="vendor" class="form-select">
+                            {% for vname in inc_analytics.incident_vendors %}
+                            <option value="{{ vname }}" {% if inc.vendor == vname %}selected{% endif %}>{{ vname }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Priority</label>
+                        <select name="priority" class="form-select">
+                            {% for pr in ['Low', 'Medium', 'High', 'Critical'] %}
+                            <option value="{{ pr }}" {% if inc.priority == pr %}selected{% endif %}>{{ pr }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Level Eskalasi</label>
+                        <select name="escalation_level" class="form-select">
+                            {% for elvl in inc_analytics.escalation_levels %}
+                            <option value="{{ elvl }}" {% if (inc.escalation_level or 'L1 - Internal IT') == elvl %}selected{% endif %}>{{ elvl }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">PIC Eskalasi</label>
+                        <input type="text" name="escalation_pic" value="{{ inc.escalation_pic or '' }}" class="form-control">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Deskripsi Incident</label>
+                    <textarea name="issue_description" rows="2" class="form-control" required>{{ inc.issue_description }}</textarea>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Root Cause</label>
+                        <input type="text" name="root_cause" value="{{ inc.root_cause or '' }}" class="form-control">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Action Taken</label>
+                        <input type="text" name="action_taken" value="{{ inc.action_taken or '' }}" class="form-control">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+<!-- Modal Kelola Target SLA Uptime (Dengan Fitur Edit & Delete) -->
+<div class="modal fade" id="manageSlaTargetModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Kelola Target SLA Uptime</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form method="POST" action="{{ url_for('add_sla_target') }}" class="row g-2 align-items-end mb-3 pb-3 border-bottom">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Nama Target SLA</label>
+                        <input type="text" name="sla_name" class="form-control form-control-sm" placeholder="Contoh: Core Network SLA" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">Tipe Cakupan</label>
+                        <select name="target_type" class="form-select form-select-sm" onchange="toggleSlaScopeInputs(this.value, 'addSlaVendorWrap', 'addSlaCatWrap')">
+                            <option value="vendor">By Vendor</option>
+                            <option value="category">By Issue Category</option>
+                            <option value="combined">Vendor + Category</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">Vendor / Category</label>
+                        <div id="addSlaVendorWrap">
+                            <select name="vendor_name" class="form-select form-select-sm mb-1">
+                                {% for vname in inc_analytics.incident_vendors %}
+                                <option value="{{ vname }}">{{ vname }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div id="addSlaCatWrap" class="d-none">
+                            <select name="category_name" class="form-select form-select-sm">
+                                {% for cname in inc_analytics.incident_categories %}
+                                <option value="{{ cname }}">{{ cname }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">Target %</label>
+                        <input type="number" step="0.01" min="0.01" max="100" name="sla_percent" value="99.5" class="form-control form-control-sm mb-1" required>
+                        <button type="submit" class="btn btn-primary btn-sm w-100">+ Tambah</button>
+                    </div>
+                </form>
+
+                <ul class="list-group list-group-flush small">
+                    {% for st in sla_target_objs %}
+                    <li class="list-group-item px-0 py-2">
+                        <div id="slaDisplayRow{{ st.id }}" class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                            <div>
+                                <strong>{{ st.name }}</strong> <span class="badge bg-primary-subtle text-primary border">{{ st.sla_percent }}%</span>
+                                <div class="text-muted" style="font-size: 0.75rem;">
+                                    {% if st.target_type == 'vendor' %}
+                                        Vendor: {{ st.vendor_name or '-' }}
+                                    {% elif st.target_type == 'category' %}
+                                        Category: {{ st.category_name or '-' }}
+                                    {% else %}
+                                        Vendor: {{ st.vendor_name or 'All' }} | Category: {{ st.category_name or 'All' }}
+                                    {% endif %}
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-1 text-nowrap">
+                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="toggleSlaInlineEdit({{ st.id }}, true)">
+                                    <i class="bi bi-pencil-square"></i> Edit
+                                </button>
+                                <a href="{{ url_for('delete_sla_target', sla_id=st.id) }}" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="return confirm('Hapus target SLA {{ st.name }}?')">
+                                    <i class="bi bi-trash"></i> Hapus
+                                </a>
+                            </div>
+                        </div>
+
+                        <form id="slaEditForm{{ st.id }}" method="POST" action="{{ url_for('edit_sla_target', sla_id=st.id) }}" class="d-none bg-light p-2 rounded border mt-1">
+                            <div class="row g-2 align-items-end">
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold mb-1">Nama Target SLA</label>
+                                    <input type="text" name="sla_name" value="{{ st.name }}" class="form-control form-control-sm" required>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold mb-1">Tipe Cakupan</label>
+                                    <select name="target_type" class="form-select form-select-sm" onchange="toggleSlaScopeInputs(this.value, 'editSlaVendorWrap{{ st.id }}', 'editSlaCatWrap{{ st.id }}')">
+                                        <option value="vendor" {% if st.target_type == 'vendor' %}selected{% endif %}>By Vendor</option>
+                                        <option value="category" {% if st.target_type == 'category' %}selected{% endif %}>By Issue Category</option>
+                                        <option value="combined" {% if st.target_type == 'combined' %}selected{% endif %}>Vendor + Category</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-bold mb-1">Vendor / Category</label>
+                                    <div id="editSlaVendorWrap{{ st.id }}" class="{% if st.target_type == 'category' %}d-none{% endif %}">
+                                        <select name="vendor_name" class="form-select form-select-sm mb-1">
+                                            {% for vname in inc_analytics.incident_vendors %}
+                                            <option value="{{ vname }}" {% if st.vendor_name == vname %}selected{% endif %}>{{ vname }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div id="editSlaCatWrap{{ st.id }}" class="{% if st.target_type == 'vendor' %}d-none{% endif %}">
+                                        <select name="category_name" class="form-select form-select-sm">
+                                            {% for cname in inc_analytics.incident_categories %}
+                                            <option value="{{ cname }}" {% if st.category_name == cname %}selected{% endif %}>{{ cname }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-bold mb-1">Target %</label>
+                                    <input type="number" step="0.01" min="0.01" max="100" name="sla_percent" value="{{ st.sla_percent }}" class="form-control form-control-sm mb-1" required>
+                                    <div class="d-flex gap-1">
+                                        <button type="submit" class="btn btn-success btn-sm w-100" title="Simpan"><i class="bi bi-check-lg"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" title="Batal" onclick="toggleSlaInlineEdit({{ st.id }}, false)"><i class="bi bi-x-lg"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </li>
+                    {% else %}
+                    <li class="list-group-item text-center text-muted py-3">Belum ada Target SLA dikonfigurasi.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Master Data Issue Category & Vendor -->
+<div class="modal fade" id="manageIncMasterModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Master Data Issue Category & Vendor</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <h6 class="fw-bold">Issue Categories</h6>
+                        <form method="POST" action="{{ url_for('add_incident_category') }}" class="d-flex gap-1 mb-2">
+                            <input type="text" name="incident_cat_name" class="form-control form-control-sm" placeholder="Kategori baru..." required>
+                            <button type="submit" class="btn btn-primary btn-sm" title="Tambah Kategori">+</button>
+                        </form>
+                        <ul class="list-group list-group-flush small">
+                            {% for ic in incident_category_objs %}
+                            <li class="list-group-item px-0 py-2">
+                                <div id="icDisplayRow{{ ic.id }}" class="d-flex justify-content-between align-items-center gap-2">
+                                    <span class="text-break">{{ ic.name }}</span>
+                                    <div class="d-flex align-items-center gap-2 text-nowrap">
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-primary" title="Edit Kategori" onclick="toggleMasterInlineEdit('ic', {{ ic.id }}, true)">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                        <a href="{{ url_for('delete_incident_category', ic_id=ic.id) }}" class="text-danger" title="Hapus Kategori" onclick="return confirm('Hapus kategori {{ ic.name }}?')">
+                                            <i class="bi bi-trash"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                                <form id="icEditForm{{ ic.id }}" method="POST" action="{{ url_for('edit_incident_category', ic_id=ic.id) }}" class="d-none mt-1">
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" name="incident_cat_name" value="{{ ic.name }}" class="form-control" required>
+                                        <button type="submit" class="btn btn-success" title="Simpan"><i class="bi bi-check-lg"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary" title="Batal" onclick="toggleMasterInlineEdit('ic', {{ ic.id }}, false)"><i class="bi bi-x-lg"></i></button>
+                                    </div>
+                                </form>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+
+                    <div class="col-md-6">
+                        <h6 class="fw-bold">Vendor / Support Team</h6>
+                        <form method="POST" action="{{ url_for('add_incident_vendor') }}" class="d-flex gap-1 mb-2">
+                            <input type="text" name="incident_vendor_name" class="form-control form-control-sm" placeholder="Vendor baru..." required>
+                            <button type="submit" class="btn btn-primary btn-sm" title="Tambah Vendor">+</button>
+                        </form>
+                        <ul class="list-group list-group-flush small">
+                            {% for iv in incident_vendor_objs %}
+                            <li class="list-group-item px-0 py-2">
+                                <div id="ivDisplayRow{{ iv.id }}" class="d-flex justify-content-between align-items-center gap-2">
+                                    <span class="text-break">{{ iv.name }}</span>
+                                    <div class="d-flex align-items-center gap-2 text-nowrap">
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-primary" title="Edit Vendor" onclick="toggleMasterInlineEdit('iv', {{ iv.id }}, true)">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                        <a href="{{ url_for('delete_incident_vendor', iv_id=iv.id) }}" class="text-danger" title="Hapus Vendor" onclick="return confirm('Hapus vendor {{ iv.name }}?')">
+                                            <i class="bi bi-trash"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                                <form id="ivEditForm{{ iv.id }}" method="POST" action="{{ url_for('edit_incident_vendor', iv_id=iv.id) }}" class="d-none mt-1">
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" name="incident_vendor_name" value="{{ iv.name }}" class="form-control" required>
+                                        <button type="submit" class="btn btn-success" title="Simpan"><i class="bi bi-check-lg"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary" title="Batal" onclick="toggleMasterInlineEdit('iv', {{ iv.id }}, false)"><i class="bi bi-x-lg"></i></button>
+                                    </div>
+                                </form>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function toggleSlaScopeInputs(targetType, vendorWrapId, catWrapId) {
+    const vWrap = document.getElementById(vendorWrapId);
+    const cWrap = document.getElementById(catWrapId);
+    if (!vWrap || !cWrap) return;
+    if (targetType === 'vendor') {
+        vWrap.classList.remove('d-none');
+        cWrap.classList.add('d-none');
+    } else if (targetType === 'category') {
+        vWrap.classList.add('d-none');
+        cWrap.classList.remove('d-none');
+    } else {
+        vWrap.classList.remove('d-none');
+        cWrap.classList.remove('d-none');
+    }
+}
+
+function toggleSlaInlineEdit(slaId, isEditing) {
+    const dispRow = document.getElementById('slaDisplayRow' + slaId);
+    const editForm = document.getElementById('slaEditForm' + slaId);
+    if (!dispRow || !editForm) return;
+    if (isEditing) {
+        dispRow.classList.add('d-none');
+        editForm.classList.remove('d-none');
+    } else {
+        editForm.classList.add('d-none');
+        dispRow.classList.remove('d-none');
+    }
+}
+
+function toggleMasterInlineEdit(prefix, itemId, isEditing) {
+    const dispRow = document.getElementById(prefix + 'DisplayRow' + itemId);
+    const editForm = document.getElementById(prefix + 'EditForm' + itemId);
+    if (!dispRow || !editForm) return;
+    if (isEditing) {
+        dispRow.classList.add('d-none');
+        editForm.classList.remove('d-none');
+        const inp = editForm.querySelector('input[type="text"]');
+        if (inp) {
+            inp.focus();
+            inp.select();
+        }
+    } else {
+        editForm.classList.add('d-none');
+        dispRow.classList.remove('d-none');
+    }
+}
+</script>
+{% endif %}
+
+<!-- Script Self-Contained Grafik Interaktif Incident -->
+<script>
+let activeClientChartFilter = null;
+
+function applyClientChartFilter(filterObj) {
+    const rows = document.querySelectorAll('#incidentLogTbody tr.incident-log-row');
+    const emptyRow = document.getElementById('incidentEmptyClientRow');
+    const counterBadge = document.getElementById('incidentRecordCounter');
+    const filterBadge = document.getElementById('chartClientFilterBadge');
+    const filterText = document.getElementById('chartClientFilterText');
+
+    // Toggle mati jika klik filter yang sama persis
+    if (activeClientChartFilter && JSON.stringify(activeClientChartFilter) === JSON.stringify(filterObj)) {
+        clearClientChartFilter();
+        return;
+    }
+
+    activeClientChartFilter = filterObj;
+    let visibleCount = 0;
+
+    rows.forEach(tr => {
+        let match = true;
+        if (filterObj.category && tr.dataset.category !== filterObj.category) {
+            match = false;
+        }
+        if (filterObj.statusGroup === 'closed' && tr.dataset.status !== 'Closed') {
+            match = false;
+        }
+        if (filterObj.statusGroup === 'open_progress' && tr.dataset.status === 'Closed') {
+            match = false;
+        }
+        if (filterObj.weekStart && filterObj.weekEnd) {
+            const d = tr.dataset.date;
+            if (d < filterObj.weekStart || d > filterObj.weekEnd) {
+                match = false;
+            }
+        }
+
+        if (match) {
+            tr.classList.remove('d-none');
+            visibleCount++;
+        } else {
+            tr.classList.add('d-none');
+        }
+    });
+
+    if (emptyRow) {
+        emptyRow.classList.toggle('d-none', visibleCount > 0 || rows.length === 0);
+    }
+    if (counterBadge) {
+        counterBadge.textContent = visibleCount + ' Records';
+    }
+    if (filterBadge && filterText) {
+        filterText.textContent = filterObj.label;
+        filterBadge.classList.remove('d-none');
+        filterBadge.classList.add('d-inline-flex');
+    }
+
+    const logSection = document.getElementById('incidentLogSection');
+    if (logSection) {
+        logSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+}
+
+function clearClientChartFilter() {
+    activeClientChartFilter = null;
+    const rows = document.querySelectorAll('#incidentLogTbody tr.incident-log-row');
+    const emptyRow = document.getElementById('incidentEmptyClientRow');
+    const counterBadge = document.getElementById('incidentRecordCounter');
+    const filterBadge = document.getElementById('chartClientFilterBadge');
+
+    rows.forEach(tr => tr.classList.remove('d-none'));
+    if (emptyRow) emptyRow.classList.add('d-none');
+    if (counterBadge) counterBadge.textContent = rows.length + ' Records';
+    if (filterBadge) {
+        filterBadge.classList.add('d-none');
+        filterBadge.classList.remove('d-inline-flex');
+    }
+}
+
+(function() {
+    const categoryRows = {{ inc_analytics.category_rows | tojson | safe }};
+    const weeklyRows = {{ inc_analytics.weekly_rows | tojson | safe }};
+    const currentIncCat = {{ (inc_cat or 'All') | tojson | safe }};
+
+    function renderIncidentCharts() {
+        const catCanvas = document.getElementById('incCategoryChart');
+        if (catCanvas && !Chart.getChart(catCanvas)) {
+            const activeCatRows = (categoryRows || []).filter(r => r.total > 0);
+            if (activeCatRows.length === 0) {
+                catCanvas.parentElement.innerHTML = '<div class="text-center text-muted small py-5">Belum ada data kategori incident pada filter ini.</div>';
+            } else {
+                const labels = activeCatRows.map(r => r.category);
+                const bgColors = labels.map(lbl => (currentIncCat !== 'All' && currentIncCat === lbl) ? '#dc3545' : '#0d6efd');
+                const hoverColors = labels.map(lbl => (currentIncCat !== 'All' && currentIncCat === lbl) ? '#b02a37' : '#0a58ca');
+
+                new Chart(catCanvas, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Jumlah Incident',
+                            data: activeCatRows.map(r => r.total),
+                            backgroundColor: bgColors,
+                            hoverBackgroundColor: hoverColors,
+                            borderRadius: 4,
+                            maxBarThickness: 44
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        onHover: (event, elements) => {
+                            if (event.native && event.native.target) {
+                                event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                            }
+                        },
+                        onClick: (event, elements, chart) => {
+                            if (!elements || elements.length === 0) return;
+                            const idx = elements[0].index;
+                            const clickedCat = chart.data.labels[idx];
+                            const catSelect = document.getElementById('filterIncCat');
+                            const filterForm = document.getElementById('incidentFilterForm');
+
+                            if (catSelect && filterForm) {
+                                // Jika klik ulang kategori yang sedang aktif, reset ke All
+                                catSelect.value = (catSelect.value === clickedCat) ? 'All' : clickedCat;
+                                filterForm.action = "{{ url_for('dashboard') }}#incidentLogSection";
+                                filterForm.submit();
+                            } else {
+                                applyClientChartFilter({
+                                    category: clickedCat,
+                                    label: 'Grafik Kategori: ' + clickedCat
+                                });
+                            }
+                        },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    afterLabel: () => 'Klik untuk filter tabel log'
+                                }
+                            }
+                        },
+                        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                    }
+                });
+            }
+        }
+
+        const weekCanvas = document.getElementById('incWeeklyChart');
+        if (weekCanvas && !Chart.getChart(weekCanvas)) {
+            if (!weeklyRows || weeklyRows.length === 0) {
+                weekCanvas.parentElement.innerHTML = '<div class="text-center text-muted small py-5">Belum ada data tren mingguan pada filter ini.</div>';
+            } else {
+                new Chart(weekCanvas, {
+                    type: 'line',
+                    data: {
+                        labels: weeklyRows.map(r => r.label),
+                        datasets: [
+                            {
+                                label: 'Closed',
+                                data: weeklyRows.map(r => r.closed),
+                                borderColor: '#198754',
+                                backgroundColor: 'rgba(25, 135, 84, 0.12)',
+                                pointRadius: 4,
+                                pointHoverRadius: 7,
+                                tension: 0.3,
+                                fill: true
+                            },
+                            {
+                                label: 'Open / In Progress',
+                                data: weeklyRows.map(r => r.open_progress),
+                                borderColor: '#dc3545',
+                                backgroundColor: 'rgba(220, 53, 69, 0.12)',
+                                pointRadius: 4,
+                                pointHoverRadius: 7,
+                                tension: 0.3,
+                                fill: true
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        onHover: (event, elements) => {
+                            if (event.native && event.native.target) {
+                                event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
+                            }
+                        },
+                        onClick: (event, elements, chart) => {
+                            if (!elements || elements.length === 0) return;
+                            const el = elements[0];
+                            const dsIdx = el.datasetIndex;
+                            const ptIdx = el.index;
+                            const wRow = weeklyRows[ptIdx];
+                            const statusGroup = dsIdx === 0 ? 'closed' : 'open_progress';
+                            const statusLabel = dsIdx === 0 ? 'Closed' : 'Open / In Progress';
+
+                            const filterPayload = {
+                                statusGroup: statusGroup,
+                                label: 'Grafik Minggu ' + (wRow ? wRow.label : '') + ' (' + statusLabel + ')'
+                            };
+                            if (wRow && wRow.week_start && wRow.week_end) {
+                                filterPayload.weekStart = wRow.week_start;
+                                filterPayload.weekEnd = wRow.week_end;
+                            }
+                            applyClientChartFilter(filterPayload);
+                        },
+                        plugins: {
+                            tooltip: {
+                                callbacks: {
+                                    afterLabel: () => 'Klik titik untuk filter tabel log'
+                                }
+                            }
+                        },
+                        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                    }
+                });
+            }
+        }
+    }
+
+    function bootIncidentCharts() {
+        if (typeof window.Chart !== 'undefined') {
+            renderIncidentCharts();
+        } else {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/chart.js';
+            s.onload = renderIncidentCharts;
+            document.head.appendChild(s);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bootIncidentCharts);
+    } else {
+        bootIncidentCharts();
+    }
+})();
+</script>

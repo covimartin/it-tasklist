@@ -1,0 +1,226 @@
+<div class="row g-3 mb-3">
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-primary">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold">Total Jadwal PM</div>
+                <div class="fs-4 fw-bold text-dark">{{ pm_items|length }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-warning">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold">Due Soon (≤ 7 Hari)</div>
+                <div class="fs-4 fw-bold text-warning">{{ pm_due_soon_count }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm h-100 border-start border-4 border-danger">
+            <div class="card-body py-2 px-3">
+                <div class="small text-muted text-uppercase fw-bold">Overdue (Terlambat)</div>
+                <div class="fs-4 fw-bold text-danger">{{ pm_overdue_count }}</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="fw-bold text-dark fs-5"><i class="bi bi-wrench-adjustable-circle text-success me-2"></i> Jadwal Preventive Maintenance Rutin</span>
+        {% if role in ['super_admin', 'admin'] %}
+        <button class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#addPmModal">+ Tambah Jadwal PM</button>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>PM ID</th>
+                    <th>Judul Maintenance</th>
+                    <th>Aset Terkait</th>
+                    <th>Siklus</th>
+                    <th>Terakhir Selesai</th>
+                    <th>Jatuh Tempo Berikutnya</th>
+                    <th>Status</th>
+                    <th>PIC</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for pm in pm_items %}
+                {% set due_st, due_badge, due_note = pm.get_due_status() %}
+                <tr>
+                    <td class="fw-bold">{{ pm.pm_code }}</td>
+                    <td>
+                        <div class="fw-bold text-dark">{{ pm.title }}</div>
+                        {% if pm.checklist_notes %}<div class="small text-muted">{{ pm.checklist_notes }}</div>{% endif %}
+                    </td>
+                    <td>
+                        {% if pm.hardware %}
+                        <span class="badge bg-light text-dark border">{{ pm.hardware.hostname }} ({{ pm.hardware.ip_address }})</span>
+                        {% else %}
+                        <span class="text-muted small">Umum / Non-Specific</span>
+                        {% endif %}
+                    </td>
+                    <td><span class="badge bg-secondary">Setiap {{ pm.frequency_days }} Hari</span></td>
+                    <td class="small">{{ pm.last_done_date if pm.last_done_date else '-' }}</td>
+                    <td class="fw-bold">{{ pm.next_due_date }}</td>
+                    <td>
+                        <span class="badge bg-{{ due_badge }} {% if due_badge == 'warning' %}text-dark{% endif %}">{{ due_st }}</span>
+                        <div class="small text-muted mt-1">{{ due_note }}</div>
+                    </td>
+                    <td>{{ pm.pic }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            {% if role in ['super_admin', 'admin'] %}
+                            <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#completePmModal{{ pm.id }}" title="Selesaikan Siklus PM">
+                                <i class="bi bi-check2-circle"></i> Done
+                            </button>
+                            {% endif %}
+                            {% if role == 'super_admin' %}
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editPmModal{{ pm.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            <a href="{{ url_for('delete_pm', pm_id=pm.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus jadwal {{ pm.pm_code }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada jadwal Preventive Maintenance.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if role in ['super_admin', 'admin'] %}
+<div class="modal fade" id="addPmModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('add_pm') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Jadwal Preventive Maintenance ({{ next_pm_code }})</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Judul Maintenance</label>
+                    <input type="text" name="title" class="form-control" placeholder="Contoh: Cleaning & Cek Suhu Rak Server Utama" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Perangkat / Aset Terkait (Opsional)</label>
+                    <select name="hardware_id" class="form-select">
+                        <option value="">-- Umum / Non-Specific Asset --</option>
+                        {% for hw in all_hardware_list %}
+                        <option value="{{ hw.id }}">{{ hw.hostname }} ({{ hw.category }} - {{ hw.ip_address }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Siklus Pengulangan (Hari)</label>
+                        <select name="frequency_days" class="form-select">
+                            <option value="7">Mingguan (7 Hari)</option>
+                            <option value="14">2 Mingguan (14 Hari)</option>
+                            <option value="30" selected>Bulanan (30 Hari)</option>
+                            <option value="90">Triwulan (90 Hari)</option>
+                            <option value="180">Semester (180 Hari)</option>
+                            <option value="365">Tahunan (365 Hari)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Jatuh Tempo Pertama</label>
+                        <input type="date" name="next_due_date" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">PIC Penanggung Jawab</label>
+                    <input type="text" name="pic" value="{{ username }}" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Checklist / Langkah Maintenance</label>
+                    <textarea name="checklist_notes" rows="3" class="form-control" placeholder="1. Bersihkan filter debu
+2. Cek kapasitas UPS & baterai
+3. Verifikasi backup log"></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success btn-sm px-3">Simpan Jadwal PM</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for pm in pm_items %}
+<div class="modal fade" id="completePmModal{{ pm.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('complete_pm', pm_id=pm.id) }}" class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold">Selesaikan Siklus {{ pm.pm_code }}</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small mb-2">Menyelesaikan <strong>{{ pm.title }}</strong> akan otomatis menjadwalkan siklus berikutnya dalam <strong>{{ pm.frequency_days }} hari</strong> ke depan.</p>
+                <div class="mb-2">
+                    <label class="form-label">Catatan Hasil Pengecekan</label>
+                    <textarea name="checklist_notes" rows="3" class="form-control">{{ pm.checklist_notes or '' }}</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-success btn-sm px-3">Konfirmasi Selesai</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+
+{% if role == 'super_admin' %}
+{% for pm in pm_items %}
+<div class="modal fade" id="editPmModal{{ pm.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('edit_pm', pm_id=pm.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Jadwal {{ pm.pm_code }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label">Judul Maintenance</label>
+                    <input type="text" name="title" value="{{ pm.title }}" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Aset Terkait</label>
+                    <select name="hardware_id" class="form-select">
+                        <option value="">-- Umum / Non-Specific Asset --</option>
+                        {% for hw in all_hardware_list %}
+                        <option value="{{ hw.id }}" {% if pm.hardware_id == hw.id %}selected{% endif %}>{{ hw.hostname }} ({{ hw.ip_address }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Siklus (Hari)</label>
+                        <input type="number" name="frequency_days" value="{{ pm.frequency_days }}" min="1" class="form-control" required>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Jatuh Tempo Berikutnya</label>
+                        <input type="date" name="next_due_date" value="{{ pm.next_due_date }}" class="form-control" required>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">PIC</label>
+                    <input type="text" name="pic" value="{{ pm.pic }}" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">Checklist</label>
+                    <textarea name="checklist_notes" rows="2" class="form-control">{{ pm.checklist_notes or '' }}</textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}

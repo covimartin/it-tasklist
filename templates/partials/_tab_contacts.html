@@ -1,0 +1,93 @@
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+        <span class="fw-bold text-dark fs-5"><i class="bi bi-journal-bookmark-fill text-warning me-2"></i> Contact Directory</span>
+        {% if role == 'super_admin' %}
+        <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addContactModal">+ Tambah Contact</button>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-clean mb-0">
+            <thead>
+                <tr>
+                    <th>No</th>
+                    <th>Name</th>
+                    <th>Company</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Remarks</th>
+                    <th class="text-end text-nowrap">Aksi</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in contacts %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td class="fw-bold text-dark">{{ c.name }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ c.company }}</span></td>
+                    <td><a href="mailto:{{ c.email }}" class="text-decoration-none">{{ c.email }}</a></td>
+                    <td><code>{{ c.phone }}</code></td>
+                    <td class="small text-secondary">{{ c.remarks or '-' }}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="btn-group action-group" role="group">
+                            {% if role == 'super_admin' %}
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editContactModal{{ c.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            <a href="{{ url_for('delete_contact', contact_id=c.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus kontak {{ c.name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% else %}
+                            <span class="badge bg-light text-secondary border">Read-Only</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Belum ada data kontak.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if role == 'super_admin' %}
+<div class="modal fade" id="addContactModal" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('add_contact') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Tambah Contact Baru</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2"><label class="form-label">Name</label><input type="text" name="name" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Company</label><input type="text" name="company" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Email</label><input type="email" name="email" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Phone</label><input type="text" name="phone" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Remarks</label><input type="text" name="remarks" class="form-control"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Contact</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for c in contacts %}
+<div class="modal fade" id="editContactModal{{ c.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <form method="POST" action="{{ url_for('edit_contact', contact_id=c.id) }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Edit Contact</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2"><label class="form-label">Name</label><input type="text" name="name" value="{{ c.name }}" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Company</label><input type="text" name="company" value="{{ c.company }}" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Email</label><input type="email" name="email" value="{{ c.email }}" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Phone</label><input type="text" name="phone" value="{{ c.phone }}" class="form-control" required></div>
+                <div class="mb-2"><label class="form-label">Remarks</label><input type="text" name="remarks" value="{{ c.remarks or '' }}" class="form-control"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Perubahan</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
