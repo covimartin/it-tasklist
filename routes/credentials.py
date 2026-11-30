@@ -11,9 +11,9 @@ credentials_bp = Blueprint('credentials', __name__)
 
 @credentials_bp.route('/add_cred_category', methods=['POST'])
 def add_cred_category():
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat menambah sub-menu Kredensial!', 'danger')
-        return redirect(url_for('dashboard', tab='credentials'))
+    guard = require_perm('credentials', 'add', {'tab': 'credentials'})
+    if guard:
+        return guard
 
     name = request.form.get('cred_cat_name', '').strip()
     if name:
@@ -29,9 +29,9 @@ def add_cred_category():
 
 @credentials_bp.route('/edit_cred_category/<int:cc_id>', methods=['POST'])
 def edit_cred_category(cc_id):
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat mengubah sub-menu Kredensial!', 'danger')
-        return redirect(url_for('dashboard', tab='credentials'))
+    guard = require_perm('credentials', 'edit', {'tab': 'credentials'})
+    if guard:
+        return guard
 
     cc = CredentialCategory.query.get_or_404(cc_id)
     new_name = request.form.get('cred_cat_name', '').strip()
@@ -55,9 +55,9 @@ def edit_cred_category(cc_id):
 
 @credentials_bp.route('/delete_cred_category/<int:cc_id>')
 def delete_cred_category(cc_id):
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat menghapus sub-menu Kredensial!', 'danger')
-        return redirect(url_for('dashboard', tab='credentials'))
+    guard = require_perm('credentials', 'delete', {'tab': 'credentials'})
+    if guard:
+        return guard
 
     cc = CredentialCategory.query.get_or_404(cc_id)
     if CredentialCategory.query.count() <= 1:

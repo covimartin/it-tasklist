@@ -14,7 +14,7 @@
                 <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('taskSubCategoriesContainer', ['taskToggleIcon'], 'it_task_menu_tasks')" title="Hide/Unhide Sub-Menu">
                     <i class="bi bi-chevron-right" id="taskToggleIcon"></i>
                 </button>
-                {% if role == 'super_admin' %}
+                {% if has_perm('tasks', 'add') %}
                 <button class="btn btn-sm text-white p-0 bg-transparent border-0" data-bs-toggle="modal" data-bs-target="#addCategoryModal" title="Tambah Kategori Task">
                     <i class="bi bi-plus-lg"></i>
                 </button>
@@ -41,14 +41,18 @@
                         <i class="bi bi-folder2 text-info me-2"></i> {{ cat.name }}
                     </a>
                     <span class="badge bg-dark border border-secondary me-1">{{ category_counts.get(cat.name, 0) }}</span>
-                    {% if role == 'super_admin' %}
+                    {% if has_perm('tasks', 'edit') or has_perm('tasks', 'delete') %}
                     <div class="cat-actions">
+                        {% if has_perm('tasks', 'edit') %}
                         <button type="button" class="text-info" title="Edit Kategori" data-bs-toggle="modal" data-bs-target="#editCatModal{{ cat.id }}">
                             <i class="bi bi-pencil-square"></i>
                         </button>
+                        {% endif %}
+                        {% if has_perm('tasks', 'delete') %}
                         <a href="{{ url_for('delete_category', cat_id=cat.id) }}" class="text-danger" title="Hapus Kategori" onclick="return confirm('Hapus kategori {{ cat.name }}?')">
                             <i class="bi bi-trash"></i>
                         </a>
+                        {% endif %}
                     </div>
                     {% endif %}
                 </div>
@@ -189,7 +193,7 @@
                 <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('hwSubMenuContainer', ['hwToggleIcon'], 'it_task_menu_hw')" title="Hide/Unhide">
                     <i class="bi bi-chevron-right" id="hwToggleIcon"></i>
                 </button>
-                {% if role == 'super_admin' %}
+                {% if has_perm('hardware', 'add') or has_perm('all_assets', 'add') %}
                 <button type="button" class="btn btn-sm text-white p-0 bg-transparent border-0" onclick="openAddHwCatModal('Hardware')" title="Tambah Sub-Menu Hardware">
                     <i class="bi bi-plus-lg"></i>
                 </button>
@@ -203,14 +207,18 @@
                     <a href="{{ url_for('dashboard', tab='hardware', hw_view='assets', hw_section='Hardware', hw_cat=hc.name) }}" class="sidebar-link">
                         <i class="bi bi-hdd-network text-info me-2"></i> {{ hc.name }}
                     </a>
-                    {% if role == 'super_admin' %}
+                    {% if has_perm('hardware', 'edit') or has_perm('hardware', 'delete') or has_perm('all_assets', 'edit') or has_perm('all_assets', 'delete') %}
                     <div class="cat-actions">
+                        {% if has_perm('hardware', 'edit') or has_perm('all_assets', 'edit') %}
                         <button type="button" class="text-info" title="Edit Sub-Menu" data-bs-toggle="modal" data-bs-target="#editHwCatModal{{ hc.id }}">
                             <i class="bi bi-pencil-square"></i>
                         </button>
+                        {% endif %}
+                        {% if has_perm('hardware', 'delete') or has_perm('all_assets', 'delete') %}
                         <a href="{{ url_for('delete_hw_category', hc_id=hc.id) }}" class="text-danger" title="Hapus Sub-Menu" onclick="return confirm('Hapus sub-menu {{ hc.name }}?')">
                             <i class="bi bi-trash"></i>
                         </a>
+                        {% endif %}
                     </div>
                     {% endif %}
                 </div>
@@ -227,7 +235,7 @@
                 <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('swSubMenuContainer', ['swToggleIcon'], 'it_task_menu_sw')" title="Hide/Unhide">
                     <i class="bi bi-chevron-right" id="swToggleIcon"></i>
                 </button>
-                {% if role == 'super_admin' %}
+                {% if has_perm('software', 'add') or has_perm('all_assets', 'add') %}
                 <button type="button" class="btn btn-sm text-white p-0 bg-transparent border-0" onclick="openAddHwCatModal('Software')" title="Tambah Sub-Menu Software">
                     <i class="bi bi-plus-lg"></i>
                 </button>
@@ -241,14 +249,18 @@
                     <a href="{{ url_for('dashboard', tab='hardware', hw_view='assets', hw_section='Software', hw_cat=sc.name) }}" class="sidebar-link">
                         <i class="bi bi-app-indicator text-success me-2"></i> {{ sc.name }}
                     </a>
-                    {% if role == 'super_admin' %}
+                    {% if has_perm('software', 'edit') or has_perm('software', 'delete') or has_perm('all_assets', 'edit') or has_perm('all_assets', 'delete') %}
                     <div class="cat-actions">
+                        {% if has_perm('software', 'edit') or has_perm('all_assets', 'edit') %}
                         <button type="button" class="text-info" title="Edit Sub-Menu" data-bs-toggle="modal" data-bs-target="#editHwCatModal{{ sc.id }}">
                             <i class="bi bi-pencil-square"></i>
                         </button>
+                        {% endif %}
+                        {% if has_perm('software', 'delete') or has_perm('all_assets', 'delete') %}
                         <a href="{{ url_for('delete_hw_category', hc_id=sc.id) }}" class="text-danger" title="Hapus Sub-Menu" onclick="return confirm('Hapus sub-menu {{ sc.name }}?')">
                             <i class="bi bi-trash"></i>
                         </a>
+                        {% endif %}
                     </div>
                     {% endif %}
                 </div>
@@ -286,7 +298,7 @@
                 <button type="button" class="btn btn-sm text-white p-0 border-0 bg-transparent" onclick="togglePersistentSection('credSubMenuContainer', ['credToggleIcon', 'credFolderChevron'], 'it_task_menu_cred')" title="Hide/Unhide Sub-Menu">
                     <i class="bi bi-chevron-right" id="credToggleIcon"></i>
                 </button>
-                {% if role == 'super_admin' %}
+                {% if has_perm('credentials', 'add') %}
                 <button class="btn btn-sm text-white p-0 bg-transparent border-0" data-bs-toggle="modal" data-bs-target="#addCredCatModal" title="Tambah Sub-Menu">
                     <i class="bi bi-plus-lg"></i>
                 </button>
@@ -317,14 +329,18 @@
                     <a href="{{ url_for('dashboard', tab='credentials', cred_cat=cc.name, cred_sort=cred_sort) }}" class="sidebar-link">
                         <i class="bi bi-folder2 text-info me-2"></i> {{ cc.name }}
                     </a>
-                    {% if role == 'super_admin' %}
+                    {% if has_perm('credentials', 'edit') or has_perm('credentials', 'delete') %}
                     <div class="cat-actions">
+                        {% if has_perm('credentials', 'edit') %}
                         <button type="button" class="text-info" title="Edit Sub-Menu" data-bs-toggle="modal" data-bs-target="#editCredCatModal{{ cc.id }}">
                             <i class="bi bi-pencil-square"></i>
                         </button>
+                        {% endif %}
+                        {% if has_perm('credentials', 'delete') %}
                         <a href="{{ url_for('delete_cred_category', cc_id=cc.id) }}" class="text-danger" title="Hapus Sub-Menu" onclick="return confirm('Hapus sub-menu {{ cc.name }}?')">
                             <i class="bi bi-trash"></i>
                         </a>
+                        {% endif %}
                     </div>
                     {% endif %}
                 </div>
@@ -374,7 +390,7 @@
     </div>
 </aside>
 
-{% if role == 'super_admin' %}
+{% if has_perm('tasks', 'add') %}
 <div class="modal fade" id="addCategoryModal" tabindex="-1">
     <div class="modal-dialog modal-sm">
         <form method="POST" action="{{ url_for('add_category') }}" class="modal-content">
@@ -391,6 +407,8 @@
         </form>
     </div>
 </div>
+{% endif %}
+{% if has_perm('tasks', 'edit') %}
 {% for cat in categories %}
 <div class="modal fade" id="editCatModal{{ cat.id }}" tabindex="-1">
     <div class="modal-dialog modal-sm">
@@ -409,7 +427,9 @@
     </div>
 </div>
 {% endfor %}
+{% endif %}
 
+{% if has_perm('hardware', 'add') or has_perm('software', 'add') or has_perm('all_assets', 'add') %}
 <div class="modal fade" id="addHwCatModal" tabindex="-1">
     <div class="modal-dialog modal-sm">
         <form method="POST" action="{{ url_for('add_hw_category') }}" class="modal-content">
@@ -427,6 +447,8 @@
         </form>
     </div>
 </div>
+{% endif %}
+{% if has_perm('hardware', 'edit') or has_perm('software', 'edit') or has_perm('all_assets', 'edit') %}
 {% for hc in all_hw_categories %}
 <div class="modal fade" id="editHwCatModal{{ hc.id }}" tabindex="-1">
     <div class="modal-dialog modal-sm">
@@ -445,7 +467,9 @@
     </div>
 </div>
 {% endfor %}
+{% endif %}
 
+{% if has_perm('credentials', 'add') %}
 <div class="modal fade" id="addCredCatModal" tabindex="-1">
     <div class="modal-dialog modal-sm">
         <form method="POST" action="{{ url_for('add_cred_category') }}" class="modal-content">
@@ -462,6 +486,8 @@
         </form>
     </div>
 </div>
+{% endif %}
+{% if has_perm('credentials', 'edit') %}
 {% for cc in cred_categories %}
 <div class="modal fade" id="editCredCatModal{{ cc.id }}" tabindex="-1">
     <div class="modal-dialog modal-sm">

@@ -8,7 +8,7 @@
             <a href="{{ url_for('ping_all_monitors') }}" class="btn btn-info text-white btn-sm">
                 <i class="bi bi-arrow-repeat me-1"></i> Ping Semua Host Sekarang
             </a>
-            {% if role in ['super_admin', 'admin'] %}
+            {% if has_perm('uptime_monitor', 'add') %}
             <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addMonitorModal">+ Tambah Host Monitor</button>
             {% endif %}
         </div>
@@ -50,7 +50,7 @@
                     <td class="text-end text-nowrap">
                         <div class="btn-group action-group" role="group">
                             <a href="{{ url_for('ping_monitor', mon_id=mon.id) }}" class="btn btn-sm btn-outline-info" title="Ping / Cek Sekarang"><i class="bi bi-broadcast"></i></a>
-                            {% if role == 'super_admin' %}
+                            {% if has_perm('uptime_monitor', 'delete') %}
                             <a href="{{ url_for('delete_monitor', mon_id=mon.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus host monitor {{ mon.name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
                             {% endif %}
                         </div>
@@ -64,7 +64,7 @@
     </div>
 </div>
 
-{% if role in ['super_admin', 'admin'] %}
+{% if has_perm('uptime_monitor', 'add') %}
 <div class="modal fade" id="addMonitorModal" tabindex="-1">
     <div class="modal-dialog">
         <form method="POST" action="{{ url_for('add_monitor') }}" class="modal-content">

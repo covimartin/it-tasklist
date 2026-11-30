@@ -1,0 +1,82 @@
+{% set prefix = id_prefix | default('rbac') %}
+{% set actions = ['view', 'add', 'edit', 'delete'] %}
+{% set current_map = target_perms | default({}) %}
+
+<div class="table-responsive" id="{{ prefix }}-matrix-wrapper">
+  <table class="table table-sm table-bordered align-middle mb-0">
+    <thead class="table-light">
+      <tr>
+        <th style="min-width: 210px;">Modul / Menu</th>
+        <th class="text-center" style="width: 75px;">View</th>
+        <th class="text-center" style="width: 75px;">Add</th>
+        <th class="text-center" style="width: 75px;">Edit</th>
+        <th class="text-center" style="width: 75px;">Delete</th>
+        <th class="text-center" style="width: 110px;">Cepat</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for mod_key, mod_label in menu_perm_schema %}
+        {% set m_perms = current_map.get(mod_key, {}) %}
+        <tr data-mod-key="{{ mod_key }}">
+          <td class="fw-semibold">
+            {{ mod_label }}
+            <div class="text-muted small font-monospace">{{ mod_key }}</div>
+          </td>
+          {% for act in actions %}
+            {% set is_checked = m_perms.get(act, False) %}
+            <td class="text-center">
+              <input
+                type="checkbox"
+                class="form-check-input rbac-cb"
+                id="{{ prefix }}_{{ mod_key }}_{{ act }}"
+                name="perm_{{ mod_key }}_{{ act }}"
+                value="1"
+                data-mod="{{ mod_key }}"
+                data-act="{{ act }}"
+                {% if is_checked %}checked{% endif %}
+              >
+            </td>
+          {% endfor %}
+          <td class="text-center">
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm py-0 px-2 rbac-row-toggle"
+              data-prefix="{{ prefix }}"
+              data-mod="{{ mod_key }}"
+            >All / None</button>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+(function() {
+  const wrapper = document.getElementById("{{ prefix }}-matrix-wrapper");
+  if (!wrapper || wrapper.dataset.bound === "1") return;
+  wrapper.dataset.bound = "1";
+
+  // Jika add/edit/delete dicentang, otomatis aktifkan view
+  wrapper.addEventListener("change", function(e) {
+    const cb = e.target;
+    if (!cb.classList.contains("rbac-cb")) return;
+    const mod = cb.dataset.mod;
+    const act = cb.dataset.act;
+    if (act !== "view" && cb.checked) {
+      const viewCb = wrapper.querySelector(`.rbac-cb[data-mod="${mod}"][data-act="view"]`);
+      if (viewCb) viewCb.checked = true;
+    }
+  });
+
+  // Tombol All / None per baris modul
+  wrapper.querySelectorAll(".rbac-row-toggle").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      const mod = btn.dataset.mod;
+      const rowCbs = Array.from(wrapper.querySelectorAll(`.rbac-cb[data-mod="${mod}"]`));
+      const allChecked = rowCbs.every(cb => cb.checked);
+      rowCbs.forEach(cb => { cb.checked = !allChecked; });
+    });
+  });
+})();
+</script>

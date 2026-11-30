@@ -1,7 +1,7 @@
 <div class="card shadow-sm border-0 mb-4">
     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
         <span class="fw-bold text-dark fs-5"><i class="bi bi-journal-bookmark-fill text-warning me-2"></i> Contact Directory</span>
-        {% if role == 'super_admin' %}
+        {% if has_perm('contacts', 'add') %}
         <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addContactModal">+ Tambah Contact</button>
         {% endif %}
     </div>
@@ -29,9 +29,13 @@
                     <td class="small text-secondary">{{ c.remarks or '-' }}</td>
                     <td class="text-end text-nowrap">
                         <div class="btn-group action-group" role="group">
-                            {% if role == 'super_admin' %}
+                            {% if has_perm('contacts', 'edit') or has_perm('contacts', 'delete') %}
+                            {% if has_perm('contacts', 'edit') %}
                             <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editContactModal{{ c.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            {% endif %}
+                            {% if has_perm('contacts', 'delete') %}
                             <a href="{{ url_for('delete_contact', contact_id=c.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus kontak {{ c.name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
                             {% else %}
                             <span class="badge bg-light text-secondary border">Read-Only</span>
                             {% endif %}
@@ -46,7 +50,7 @@
     </div>
 </div>
 
-{% if role == 'super_admin' %}
+{% if has_perm('contacts', 'add') %}
 <div class="modal fade" id="addContactModal" tabindex="-1">
     <div class="modal-dialog">
         <form method="POST" action="{{ url_for('add_contact') }}" class="modal-content">
@@ -67,7 +71,9 @@
         </form>
     </div>
 </div>
+{% endif %}
 
+{% if has_perm('contacts', 'edit') %}
 {% for c in contacts %}
 <div class="modal fade" id="editContactModal{{ c.id }}" tabindex="-1">
     <div class="modal-dialog">

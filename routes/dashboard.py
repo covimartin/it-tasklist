@@ -9,8 +9,8 @@ from models import (
     AuditLog, Category, ChangeRequest, Contact, Credential, CredentialCategory,
     DeviceMonitor, HardwareCategory, HardwareItem, IncidentCategory,
     IncidentEscalationLevel, IncidentLog, IncidentVendor, IpamSubnet, ItNote,
-    LicenseContract, NetworkDiagram, PreventiveMaintenance, SlaTarget,
-    SparepartCategory, SparepartItem, Task, User
+    LicenseContract, MENU_PERMISSION_SCHEMA, NetworkDiagram,
+    PreventiveMaintenance, SlaTarget, SparepartCategory, SparepartItem, Task, User
 )
 from utils import (
     build_incident_analytics, build_ipam_grid, generate_next_code,
@@ -213,8 +213,11 @@ def export_executive_pdf():
 
     if has_perm('all_assets', 'view') or has_perm('hardware', 'view') or has_perm('software', 'view'):
         hw_all = HardwareItem.query.all()
+        cond_bagus = sum(1 for h in hw_all if (getattr(h, 'condition_status', 'Bagus') or 'Bagus').lower() == 'bagus')
+        cond_perbaikan = sum(1 for h in hw_all if (getattr(h, 'condition_status', '') or '').lower() == 'perbaikan')
+        cond_rusak = sum(1 for h in hw_all if (getattr(h, 'condition_status', '') or '').lower() == 'rusak')
         lines.append("=== 3. INVENTARIS ASET (HARDWARE & SOFTWARE) ===")
-        lines.append(f"Total Terdaftar: {len(hw_all)} Unit")
+        lines.append(f"Total Terdaftar: {len(hw_all)} Unit | Bagus: {cond_bagus} | Perbaikan: {cond_perbaikan} | Rusak: {cond_rusak}")
         lines.append("")
 
     if has_perm('licenses', 'view'):
@@ -412,9 +415,15 @@ def dashboard():
             or hw_q in (h.mac_address or '').lower()
             or hw_q in (h.location or '').lower()
             or hw_q in (h.get_display_tag() or '').lower()
+            or hw_q in (getattr(h, 'condition_status', '') or '').lower()
         ]
 
     all_hardware_list = HardwareItem.query.order_by(HardwareItem.hostname.asc()).all()
+    asset_condition_counts = {
+        'Bagus': sum(1 for h in all_hardware_list if (getattr(h, 'condition_status', 'Bagus') or 'Bagus').lower() == 'bagus'),
+        'Perbaikan': sum(1 for h in all_hardware_list if (getattr(h, 'condition_status', '') or '').lower() == 'perbaikan'),
+        'Rusak': sum(1 for h in all_hardware_list if (getattr(h, 'condition_status', '') or '').lower() == 'rusak'),
+    }
     root_topology_devices = [h for h in all_hardware_list if h.parent_id is None]
 
     topology_diagrams = NetworkDiagram.query.order_by(NetworkDiagram.updated_at.desc()).all()
@@ -496,6 +505,7 @@ def dashboard():
         username=curr_user.username,
         role=role,
         active_tab=active_tab,
+        menu_perm_schema=MENU_PERMISSION_SCHEMA,
         tasks=tasks,
         active_category=active_category,
         active_status=active_status,
@@ -519,6 +529,7 @@ def dashboard():
         hw_q=hw_q,
         hardware_items=hardware_items,
         all_hardware_list=all_hardware_list,
+        asset_condition_counts=asset_condition_counts,
         root_topology_devices=root_topology_devices,
         topology_diagrams=topology_diagrams,
         active_diagram=active_diagram,

@@ -6,32 +6,72 @@ from datetime import datetime, timedelta
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 from extensions import db
-from models import User
+from models import MENU_PERMISSION_SCHEMA, PERMISSION_ACTIONS, User
 from utils import (
     dispatch_proactive_alert, get_alert_settings, log_audit,
-    run_daily_digest_check, send_reset_email, set_app_setting
+    refresh_current_user, run_daily_digest_check, send_reset_email, set_app_setting
 )
 
 auth_bp = Blueprint('auth', __name__)
 
-RBAC_MODULE_KEYS = [
-    'tasks',
-    'incident_summary',
-    'incidents',
-    'pm_schedule',
-    'change_management',
-    'uptime_monitor',
-    'notes',
-    'all_assets',
-    'topology',
-    'ipam',
-    'spareparts',
-    'hardware',
-    'software',
-    'licenses',
-    'credentials',
-    'contacts',
-]
+SCHEMA_MODULE_KEYS = [key for key, _ in MENU_PERMISSION_SCHEMA]
+
+
+def _extract_form_module_keys(form_data):
+    keys = list(SCHEMA_MODULE_KEYS)
+    seen = set(keys)
+    for field_name in form_data.keys():
+        candidate = None
+        if field_name.startswith('perm__'):
+            # Format: perm__<module>__<action>
+            rest = field_name[6:]
+            for act in PERMISSION_ACTIONS:
+                suffix = f'__{act}'
+                if rest.endswith(suffix):
+                    candidate = rest[:-len(suffix)]
+                    break
+        elif field_name.startswith('perm_'):
+            # Format: perm_<module>_<action>
+            rest = field_name[5:]
+            for act in PERMISSION_ACTIONS:
+                suffix = f'_{act}'
+                if rest.endswith(suffix):
+                    candidate = rest[:-len(suffix)]
+                    break
+        else:
+            for act in PERMISSION_ACTIONS:
+                suffix = f'_{act}'
+                if field_name.endswith(suffix):
+                    candidate = field_name[:-len(suffix)]
+                    break
+
+        if candidate == 'incident_summary':
+            candidate = 'incidents'
+        if candidate and candidate not in seen:
+            seen.add(candidate)
+            keys.append(candidate)
+    return keys
+
+
+def _is_checked(form_data, *names):
+    for name in names:
+        val = form_data.get(name)
+        if val is not None and str(val).strip().lower() in ('1', 'true', 'on', 'yes'):
+            return True
+    return False
+
+
+def _build_permissions_from_form(form_data):
+    perms_dict = {}
+    for mod in _extract_form_module_keys(form_data):
+        v = _is_checked(form_data, f'perm_{mod}_view', f'perm__{mod}__view', f'{mod}_view')
+        a = _is_checked(form_data, f'perm_{mod}_add', f'perm__{mod}__add', f'{mod}_add')
+        e = _is_checked(form_data, f'perm_{mod}_edit', f'perm__{mod}__edit', f'{mod}_edit')
+        d = _is_checked(form_data, f'perm_{mod}_delete', f'perm__{mod}__delete', f'{mod}_delete')
+        if a or e or d:
+            v = True
+        perms_dict[mod] = {'view': v, 'add': a, 'edit': e, 'delete': d}
+    return perms_dict
 
 
 @auth_bp.route('/', methods=['GET', 'POST'])
@@ -40,15 +80,16 @@ def login():
         return redirect(url_for('dashboard'))
 
     if request.method == 'POST':
-        username = request.form['username'].strip()
-        password = request.form['password']
-        user = User.query.filter_by(username=username).first()
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        user = User.query.filter_by(username=username).first() if username else None
         if user and check_password_hash(user.password, password):
             session['user_id'] = user.id
             session['username'] = user.username
             session['role'] = user.role
             log_audit('Auth', 'LOGIN', f'User {user.username} berhasil login ke dashboard.', user.username, user.role)
             db.session.commit()
+            refresh_current_user()
             flash(f'Selamat datang, {user.username}!', 'success')
             return redirect(url_for('dashboard'))
         else:
@@ -318,11 +359,13 @@ def add_user():
         flash(f'Email "{email}" sudah terdaftar pada akun lain!', 'warning')
         return redirect(url_for('dashboard', tab='users'))
 
+    perms_dict = _build_permissions_from_form(request.form)
     new_user = User(
         username=username,
         email=email if role == 'super_admin' else None,
         password=generate_password_hash(password),
-        role=role
+        role=role,
+        permissions=json.dumps(perms_dict)
     )
     db.session.add(new_user)
     log_audit('Users', 'CREATE', f'Membuat user baru "{username}" dengan role {role}.')
@@ -367,22 +410,30 @@ def edit_user(target_user_id):
             flash(f'Email "{new_email}" sudah digunakan akun lain!', 'warning')
             return redirect(url_for('dashboard', tab='users'))
 
+    if new_password and len(new_password) < 6:
+        flash('Password baru minimal 6 karakter!', 'warning')
+        return redirect(url_for('dashboard', tab='users'))
+
     target_user.username = new_username
     target_user.role = new_role
     target_user.email = new_email if new_role == 'super_admin' else None
 
     if new_password:
-        if len(new_password) < 6:
-            flash('Password baru minimal 6 karakter!', 'warning')
-            return redirect(url_for('dashboard', tab='users'))
         target_user.password = generate_password_hash(new_password)
 
-    log_audit('Users', 'UPDATE', f'Mengubah profil/role user "{target_user.username}" ({target_user.role}).')
+    if new_role != 'super_admin':
+        has_perm_fields = any(k.startswith('perm_') or k.endswith(('_view', '_add', '_edit', '_delete')) for k in request.form.keys())
+        if has_perm_fields:
+            perms_dict = _build_permissions_from_form(request.form)
+            target_user.permissions = json.dumps(perms_dict)
+
+    log_audit('Users', 'UPDATE', f'Mengubah profil/role/hak akses user "{target_user.username}" ({target_user.role}).')
     db.session.commit()
 
     if target_user.id == session.get('user_id'):
         session['username'] = target_user.username
         session['role'] = target_user.role
+        refresh_current_user()
 
     flash(f'Data user "{target_user.username}" berhasil diperbarui!', 'success')
     return redirect(url_for('dashboard', tab='users'))
@@ -407,8 +458,9 @@ def update_user_permissions(target_user_id):
     if request.is_json:
         payload = request.get_json(silent=True) or {}
         raw_perms = payload.get('permissions', payload)
-        all_keys = set(RBAC_MODULE_KEYS) | (set(raw_perms.keys()) if isinstance(raw_perms, dict) else set())
+        all_keys = set(SCHEMA_MODULE_KEYS) | (set(raw_perms.keys()) if isinstance(raw_perms, dict) else set())
         for mod in all_keys:
+            norm_mod = 'incidents' if mod == 'incident_summary' else mod
             mod_data = raw_perms.get(mod, {}) if isinstance(raw_perms, dict) else {}
             v = bool(mod_data.get('view', False))
             a = bool(mod_data.get('add', False))
@@ -416,20 +468,15 @@ def update_user_permissions(target_user_id):
             d = bool(mod_data.get('delete', False))
             if a or e or d:
                 v = True
-            perms_dict[mod] = {'view': v, 'add': a, 'edit': e, 'delete': d}
+            perms_dict[norm_mod] = {'view': v, 'add': a, 'edit': e, 'delete': d}
     else:
-        for mod in RBAC_MODULE_KEYS:
-            v = bool(request.form.get(f'perm_{mod}_view') or request.form.get(f'{mod}_view'))
-            a = bool(request.form.get(f'perm_{mod}_add') or request.form.get(f'{mod}_add'))
-            e = bool(request.form.get(f'perm_{mod}_edit') or request.form.get(f'{mod}_edit'))
-            d = bool(request.form.get(f'perm_{mod}_delete') or request.form.get(f'{mod}_delete'))
-            if a or e or d:
-                v = True
-            perms_dict[mod] = {'view': v, 'add': a, 'edit': e, 'delete': d}
+        perms_dict = _build_permissions_from_form(request.form)
 
     target_user.permissions = json.dumps(perms_dict)
     log_audit('Users', 'UPDATE_PERMISSIONS', f'Memperbarui hak akses (RBAC) untuk user "{target_user.username}".')
     db.session.commit()
+    if target_user.id == session.get('user_id'):
+        refresh_current_user()
 
     if request.is_json:
         return jsonify({'ok': True, 'message': f'Hak akses "{target_user.username}" berhasil disimpan!'})

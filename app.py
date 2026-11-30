@@ -13,17 +13,19 @@ from utils import (
 )
 
 app = Flask(__name__)
-app.secret_key = 'rahasia_super_aman_ganti_dengan_random_key'
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///it_tasks.db'
+app.secret_key = os.environ.get('SECRET_KEY', 'rahasia_super_aman_ganti_dengan_random_key')
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///it_tasks.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
 # Konfigurasi SMTP Email untuk Lupa Password (Khusus Super Admin)
-app.config['MAIL_SERVER'] = 'smtp.gmail.com'
-app.config['MAIL_PORT'] = 587
-app.config['MAIL_USE_TLS'] = True
-app.config['MAIL_USERNAME'] = 'email_pengirim@gmail.com'
-app.config['MAIL_PASSWORD'] = 'app_password_16_karakter'
-app.config['MAIL_DEFAULT_SENDER'] = 'email_pengirim@gmail.com'
+app.config['MAIL_SERVER'] = os.environ.get('MAIL_SERVER', 'smtp.gmail.com')
+app.config['MAIL_PORT'] = int(os.environ.get('MAIL_PORT', '587'))
+app.config['MAIL_USE_TLS'] = os.environ.get('MAIL_USE_TLS', 'true').lower() in ('1', 'true', 'yes')
+app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME', 'email_pengirim@gmail.com')
+app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD', 'app_password_16_karakter')
+app.config['MAIL_DEFAULT_SENDER'] = os.environ.get('MAIL_DEFAULT_SENDER', app.config['MAIL_USERNAME'])
 
 db.init_app(app)
 init_database(app)
@@ -34,38 +36,56 @@ register_blueprints(app)
 def inject_permission_helpers():
     u = get_current_user()
     return {
+        'current_user': u,
         'has_perm': has_perm,
         'user_perms': u.get_permissions_dict() if u else {},
         'menu_perm_schema': MENU_PERMISSION_SCHEMA,
     }
 
 
-# Kompatibilitas endpoint lama agar template HTML existing tetap berjalan tanpa ubah url_for()
-@app.endpoint('login')
-def _ep_login():
-    pass
-
-
 def _register_legacy_aliases(flask_app):
+    seen_short_endpoints = set(flask_app.view_functions.keys())
     rules_to_add = []
+
     for rule in list(flask_app.url_map.iter_rules()):
-        if '.' in rule.endpoint:
-            short_name = rule.endpoint.split('.', 1)[1]
-            if short_name not in flask_app.view_functions:
-                view_fn = flask_app.view_functions[rule.endpoint]
-                methods = [m for m in rule.methods if m not in ('HEAD', 'OPTIONS')]
-                rules_to_add.append((rule.rule, short_name, view_fn, methods))
+        if '.' not in rule.endpoint:
+            continue
+        short_name = rule.endpoint.split('.', 1)[1]
+        if short_name in seen_short_endpoints:
+            continue
+
+        view_fn = flask_app.view_functions.get(rule.endpoint)
+        if not view_fn:
+            continue
+
+        methods = [m for m in (rule.methods or ()) if m not in ('HEAD', 'OPTIONS')]
+        rules_to_add.append((rule.rule, short_name, view_fn, methods))
+        seen_short_endpoints.add(short_name)
+
     for url_rule, endpoint_name, view_fn, methods in rules_to_add:
-        flask_app.add_url_rule(url_rule, endpoint=endpoint_name, view_func=view_fn, methods=methods)
+        flask_app.add_url_rule(
+            url_rule,
+            endpoint=endpoint_name,
+            view_func=view_fn,
+            methods=methods
+        )
 
 
-del app.view_functions['login']
 _register_legacy_aliases(app)
+
+
+def _should_start_worker(flask_app) -> bool:
+    if os.environ.get('DISABLE_BG_WORKER', '').lower() in ('1', 'true', 'yes'):
+        return False
+    # Dalam mode debug Werkzeug, hanya jalankan worker di reloader child process
+    if flask_app.debug and not app.testing:
+        return os.environ.get('WERKZEUG_RUN_MAIN') == 'true'
+    return True
 
 
 def _start_proactive_alert_worker(flask_app):
     """Worker latar belakang untuk mengecek Live Uptime Monitor & Daily Digest secara otomatis."""
-    if os.environ.get('WERKZEUG_RUN_MAIN') != 'true' and flask_app.debug:
+    if not _should_start_worker(flask_app):
         return
 
     def _worker_loop():
@@ -103,8 +123,8 @@ def _start_proactive_alert_worker(flask_app):
                             )
 
                     run_daily_digest_check(force=False)
-            except Exception:
-                pass
+            except Exception as exc:
+                flask_app.logger.warning("ProactiveAlertWorker error: %s", exc)
             time.sleep(sleep_sec)
 
     t = threading.Thread(target=_worker_loop, daemon=True, name='ProactiveAlertWorker')
@@ -115,4 +135,4 @@ _start_proactive_alert_worker(app)
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=9090)
+    app.run(host='0.0.0.0', debug=True, port=9090)

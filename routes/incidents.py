@@ -5,8 +5,8 @@ from flask import Blueprint, flash, redirect, request, send_file, session, url_f
 from openpyxl import Workbook
 from extensions import db
 from models import (
-    Category, IncidentCategory, IncidentEscalationLevel, IncidentLog,
-    IncidentVendor, SlaTarget, Task
+    Category, HardwareItem, IncidentCategory, IncidentEscalationLevel,
+    IncidentLog, IncidentVendor, SlaTarget, Task
 )
 from utils import (
     build_incident_analytics, dispatch_proactive_alert,
@@ -14,6 +14,69 @@ from utils import (
 )
 
 incidents_bp = Blueprint('incidents', __name__)
+
+
+def _parse_dt_local(raw_val: str):
+    cleaned = (raw_val or '').strip()
+    if not cleaned:
+        return None
+    for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M', '%Y-%m-%dT%H:%M:%S'):
+        try:
+            return datetime.strptime(cleaned, fmt)
+        except ValueError:
+            continue
+    raise ValueError(f"Format tanggal tidak valid: {cleaned}")
+
+
+def _sync_hardware_with_incident(inc: IncidentLog, prev_hardware_id=None):
+    """Menyinkronkan status kondisi hardware/aset secara aman dengan status insiden."""
+    candidate_ids = {cid for cid in (prev_hardware_id, inc.hardware_id) if cid}
+    if not candidate_ids:
+        return
+
+    for hw_id in candidate_ids:
+        hw = None
+        if hw_id == inc.hardware_id and getattr(inc, 'hardware', None) is not None:
+            hw = inc.hardware
+        else:
+            hw = HardwareItem.query.get(hw_id)
+
+        if hw is None:
+            continue
+
+        active_incs = IncidentLog.query.filter(
+            IncidentLog.hardware_id == hw_id,
+            IncidentLog.status.in_(['Open', 'In Progress'])
+        ).all()
+
+        target_field = None
+        for attr_name in ('condition_status', 'condition', 'status', 'asset_status'):
+            if hasattr(hw, attr_name):
+                target_field = attr_name
+                break
+
+        if not target_field:
+            continue
+
+        current_val = getattr(hw, target_field)
+        if active_incs:
+            has_critical = any((x.priority or '').lower() == 'critical' for x in active_incs)
+            next_val = 'Rusak' if has_critical else 'Perbaikan'
+            if current_val != next_val:
+                setattr(hw, target_field, next_val)
+                log_audit(
+                    'Inventory',
+                    'AUTO_STATUS',
+                    f'Kondisi perangkat [{hw.get_display_tag()}] {hw.hostname} (#{hw_id}) diubah menjadi "{next_val}" karena insiden aktif [{inc.incident_code}].'
+                )
+        else:
+            if current_val in ('Perbaikan', 'Rusak'):
+                setattr(hw, target_field, 'Bagus')
+                log_audit(
+                    'Inventory',
+                    'AUTO_STATUS',
+                    f'Kondisi perangkat [{hw.get_display_tag()}] {hw.hostname} (#{hw_id}) dikembalikan menjadi "Bagus" (tidak ada insiden aktif).'
+                )
 
 
 def _build_incidents_pdf_bytes(title, lines):
@@ -93,15 +156,29 @@ def add_incident():
     if guard:
         return guard
 
-    inc_at = datetime.strptime(request.form['incident_at'], '%Y-%m-%dT%H:%M')
-    solved_raw = request.form.get('solved_at', '').strip()
-    solved_at = datetime.strptime(solved_raw, '%Y-%m-%dT%H:%M') if solved_raw else None
+    try:
+        inc_at = _parse_dt_local(request.form.get('incident_at', '')) or datetime.now()
+        solved_raw = request.form.get('solved_at', '').strip()
+        solved_at = _parse_dt_local(solved_raw)
+    except ValueError:
+        flash('Format Incident Date & Time atau Solved Date & Time tidak valid!', 'danger')
+        return redirect(url_for('dashboard', tab='incident_summary'))
 
     if solved_at and solved_at < inc_at:
         flash('Solved Date & Time tidak boleh lebih awal dari Incident Date & Time!', 'danger')
         return redirect(url_for('dashboard', tab='incident_summary'))
 
-    status = request.form.get('status', 'Open')
+    system_app = request.form.get('system_app', '').strip()
+    issue_category = request.form.get('issue_category', '').strip()
+    issue_description = request.form.get('issue_description', '').strip()
+    location = request.form.get('location', '').strip()
+    vendor = request.form.get('vendor', '').strip()
+
+    if not system_app or not issue_description:
+        flash('System / App dan Issue Description wajib diisi!', 'danger')
+        return redirect(url_for('dashboard', tab='incident_summary'))
+
+    status = request.form.get('status', 'Open').strip() or 'Open'
     if status == 'Closed' and not solved_at:
         solved_at = datetime.now()
     elif status != 'Closed' and not solved_raw:
@@ -123,14 +200,14 @@ def add_incident():
         incident_at=inc_at,
         solved_at=solved_at,
         hardware_id=hardware_id,
-        system_app=request.form['system_app'].strip(),
-        issue_category=request.form['issue_category'].strip(),
-        issue_description=request.form['issue_description'].strip(),
-        location=request.form['location'].strip(),
-        vendor=request.form['vendor'].strip(),
-        priority=request.form.get('priority', 'Medium'),
+        system_app=system_app,
+        issue_category=issue_category or 'General',
+        issue_description=issue_description,
+        location=location or '-',
+        vendor=vendor or 'Internal IT Team',
+        priority=request.form.get('priority', 'Medium').strip() or 'Medium',
         status=status,
-        escalation_level=request.form.get('escalation_level', 'L1 - Internal IT'),
+        escalation_level=request.form.get('escalation_level', 'L1 - Internal IT').strip() or 'L1 - Internal IT',
         escalation_pic=request.form.get('escalation_pic', '').strip(),
         escalation_notes=request.form.get('escalation_notes', '').strip(),
         root_cause=request.form.get('root_cause', '').strip(),
@@ -138,7 +215,15 @@ def add_incident():
         remarks=request.form.get('remarks', '').strip()
     )
     db.session.add(inc)
-    log_audit('Incidents', 'CREATE', f'Mencatat incident [{code_input}] "{inc.system_app}" ({inc.priority}, {inc.status}).')
+    db.session.flush()
+    _sync_hardware_with_incident(inc)
+    log_audit(
+        'Incidents',
+        'CREATE',
+        f'Mencatat incident [{code_input}] "{inc.system_app}" ({inc.priority}, {inc.status}, Asset ID: {hardware_id or "-"}).',
+        target_type='IncidentLog',
+        target_id=inc.id
+    )
     db.session.commit()
 
     dispatch_proactive_alert(
@@ -163,15 +248,27 @@ def edit_incident(inc_id):
         return guard
 
     inc = IncidentLog.query.get_or_404(inc_id)
-    inc_at = datetime.strptime(request.form['incident_at'], '%Y-%m-%dT%H:%M')
-    solved_raw = request.form.get('solved_at', '').strip()
-    solved_at = datetime.strptime(solved_raw, '%Y-%m-%dT%H:%M') if solved_raw else None
+    prev_hw_id = inc.hardware_id
+
+    try:
+        inc_at = _parse_dt_local(request.form.get('incident_at', '')) or inc.incident_at or datetime.now()
+        solved_raw = request.form.get('solved_at', '').strip()
+        solved_at = _parse_dt_local(solved_raw)
+    except ValueError:
+        flash('Format Incident Date & Time atau Solved Date & Time tidak valid!', 'danger')
+        return redirect(url_for('dashboard', tab='incident_summary'))
 
     if solved_at and solved_at < inc_at:
         flash('Solved Date & Time tidak boleh lebih awal dari Incident Date & Time!', 'danger')
         return redirect(url_for('dashboard', tab='incident_summary'))
 
-    status = request.form.get('status', 'Open')
+    system_app = request.form.get('system_app', '').strip()
+    issue_description = request.form.get('issue_description', '').strip()
+    if not system_app or not issue_description:
+        flash('System / App dan Issue Description wajib diisi!', 'danger')
+        return redirect(url_for('dashboard', tab='incident_summary'))
+
+    status = request.form.get('status', 'Open').strip() or 'Open'
     if status == 'Closed' and not solved_at:
         solved_at = datetime.now()
     elif status != 'Closed' and not solved_raw:
@@ -182,21 +279,29 @@ def edit_incident(inc_id):
 
     inc.incident_at = inc_at
     inc.solved_at = solved_at
-    inc.system_app = request.form['system_app'].strip()
-    inc.issue_category = request.form['issue_category'].strip()
-    inc.issue_description = request.form['issue_description'].strip()
-    inc.location = request.form['location'].strip()
-    inc.vendor = request.form['vendor'].strip()
-    inc.priority = request.form.get('priority', 'Medium')
+    inc.system_app = system_app
+    inc.issue_category = request.form.get('issue_category', inc.issue_category).strip() or inc.issue_category
+    inc.issue_description = issue_description
+    inc.location = request.form.get('location', inc.location).strip() or inc.location
+    inc.vendor = request.form.get('vendor', inc.vendor).strip() or inc.vendor
+    inc.priority = request.form.get('priority', 'Medium').strip() or 'Medium'
     inc.status = status
-    inc.escalation_level = request.form.get('escalation_level', 'L1 - Internal IT')
+    inc.escalation_level = request.form.get('escalation_level', 'L1 - Internal IT').strip() or 'L1 - Internal IT'
     inc.escalation_pic = request.form.get('escalation_pic', '').strip()
     inc.escalation_notes = request.form.get('escalation_notes', '').strip()
     inc.root_cause = request.form.get('root_cause', '').strip()
     inc.action_taken = request.form.get('action_taken', '').strip()
     inc.remarks = request.form.get('remarks', '').strip()
 
-    log_audit('Incidents', 'UPDATE', f'Mengedit incident [{inc.incident_code}] ({inc.status}, Eskalasi: {inc.escalation_level}).')
+    db.session.flush()
+    _sync_hardware_with_incident(inc, prev_hardware_id=prev_hw_id)
+    log_audit(
+        'Incidents',
+        'UPDATE',
+        f'Mengedit incident [{inc.incident_code}] ({inc.status}, Eskalasi: {inc.escalation_level}, Asset ID: {inc.hardware_id or "-"}).',
+        target_type='IncidentLog',
+        target_id=inc.id
+    )
     db.session.commit()
     flash(f'Incident {inc.incident_code} berhasil diperbarui!', 'success')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -209,6 +314,14 @@ def incident_to_task(inc_id):
         return guard
 
     inc = IncidentLog.query.get_or_404(inc_id)
+    existing_task = Task.query.filter(
+        Task.task_name.like(f"[{inc.incident_code}]%"),
+        Task.status != 'Done'
+    ).first()
+    if existing_task:
+        flash(f'Task aktif untuk incident {inc.incident_code} sudah tersedia (#{existing_task.id}).', 'info')
+        return redirect(url_for('dashboard', tab='tasks'))
+
     matched_cat = Category.query.filter_by(name=inc.issue_category).first()
     if not matched_cat:
         matched_cat = Category.query.order_by(Category.id.asc()).first()
@@ -220,8 +333,10 @@ def incident_to_task(inc_id):
     pic_name = (inc.escalation_pic or inc.vendor or session.get('username', 'IT Support')).strip()
     task_title = f"[{inc.incident_code}] {inc.system_app} - {inc.issue_description[:80]}".strip()
 
+    asset_label = f"[{inc.hardware.get_display_tag()}] {inc.hardware.hostname}" if getattr(inc, 'hardware', None) else ""
     comment_parts = [
         f"Eskalasi dari Incident {inc.incident_code} ({inc.issue_category})",
+        f"Aset: {asset_label}" if asset_label else "",
         f"Lokasi: {inc.location}" if inc.location else "",
         f"Detail: {inc.issue_description}" if inc.issue_description else "",
         f"Root Cause: {inc.root_cause}" if inc.root_cause else "",
@@ -242,7 +357,13 @@ def incident_to_task(inc_id):
         created_by=session.get('username', 'system')
     )
     db.session.add(new_task)
-    log_audit('Incidents', 'ESCALATE_TO_TASK', f'Mengonversi incident [{inc.incident_code}] menjadi Task "{task_title}".')
+    log_audit(
+        'Incidents',
+        'ESCALATE_TO_TASK',
+        f'Mengonversi incident [{inc.incident_code}] menjadi Task "{task_title}".',
+        target_type='IncidentLog',
+        target_id=inc.id
+    )
     db.session.commit()
     flash(f'Incident {inc.incident_code} berhasil ditambahkan ke Task List!', 'success')
     return redirect(url_for('dashboard', tab='tasks'))
@@ -256,8 +377,15 @@ def delete_incident(inc_id):
 
     inc = IncidentLog.query.get_or_404(inc_id)
     code = inc.incident_code
+    prev_hw_id = inc.hardware_id
     db.session.delete(inc)
-    log_audit('Incidents', 'DELETE', f'Menghapus incident [{code}].')
+    db.session.flush()
+
+    if prev_hw_id:
+        dummy_inc = IncidentLog(hardware_id=prev_hw_id, incident_code=code, priority='Low', status='Closed')
+        _sync_hardware_with_incident(dummy_inc, prev_hardware_id=prev_hw_id)
+
+    log_audit('Incidents', 'DELETE', f'Menghapus incident [{code}].', target_type='IncidentLog', target_id=inc_id)
     db.session.commit()
     flash(f'Incident {code} berhasil dihapus!', 'warning')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -431,6 +559,7 @@ def add_incident_category():
     if name:
         if not IncidentCategory.query.filter_by(name=name).first():
             db.session.add(IncidentCategory(name=name))
+            log_audit('Incidents', 'ADD_CATEGORY', f'Menambah Issue Category "{name}".')
             db.session.commit()
             flash(f'Issue Category "{name}" ditambahkan!', 'success')
         else:
@@ -459,6 +588,7 @@ def edit_incident_category(ic_id):
     obj.name = new_name
     IncidentLog.query.filter_by(issue_category=old_name).update({'issue_category': new_name})
     SlaTarget.query.filter_by(category_name=old_name).update({'category_name': new_name})
+    log_audit('Incidents', 'EDIT_CATEGORY', f'Mengubah Issue Category "{old_name}" menjadi "{new_name}".')
     db.session.commit()
     flash(f'Issue Category "{old_name}" diubah menjadi "{new_name}"!', 'success')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -479,6 +609,7 @@ def delete_incident_category(ic_id):
     IncidentLog.query.filter_by(issue_category=obj.name).update({'issue_category': fallback.name})
     old_name = obj.name
     db.session.delete(obj)
+    log_audit('Incidents', 'DELETE_CATEGORY', f'Menghapus Issue Category "{old_name}".')
     db.session.commit()
     flash(f'Issue Category "{old_name}" dihapus. Data dialihkan ke "{fallback.name}".', 'info')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -494,6 +625,7 @@ def add_incident_vendor():
     if name:
         if not IncidentVendor.query.filter_by(name=name).first():
             db.session.add(IncidentVendor(name=name))
+            log_audit('Incidents', 'ADD_VENDOR', f'Menambah Vendor / PIC "{name}".')
             db.session.commit()
             flash(f'Vendor / PIC "{name}" ditambahkan!', 'success')
         else:
@@ -522,6 +654,7 @@ def edit_incident_vendor(iv_id):
     obj.name = new_name
     IncidentLog.query.filter_by(vendor=old_name).update({'vendor': new_name})
     SlaTarget.query.filter_by(vendor_name=old_name).update({'vendor_name': new_name})
+    log_audit('Incidents', 'EDIT_VENDOR', f'Mengubah Vendor / PIC "{old_name}" menjadi "{new_name}".')
     db.session.commit()
     flash(f'Vendor / PIC "{old_name}" diubah menjadi "{new_name}"!', 'success')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -542,6 +675,7 @@ def delete_incident_vendor(iv_id):
     IncidentLog.query.filter_by(vendor=obj.name).update({'vendor': fallback.name})
     old_name = obj.name
     db.session.delete(obj)
+    log_audit('Incidents', 'DELETE_VENDOR', f'Menghapus Vendor / PIC "{old_name}".')
     db.session.commit()
     flash(f'Vendor / PIC "{old_name}" dihapus. Data dialihkan ke "{fallback.name}".', 'info')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -560,6 +694,7 @@ def add_escalation_level():
     if name:
         if not IncidentEscalationLevel.query.filter_by(name=name).first():
             db.session.add(IncidentEscalationLevel(name=name, badge_color=badge_color))
+            log_audit('Incidents', 'ADD_ESCALATION', f'Menambah Level Eskalasi "{name}".')
             db.session.commit()
             flash(f'Level Eskalasi "{name}" ditambahkan!', 'success')
         else:
@@ -589,6 +724,7 @@ def edit_escalation_level(esc_id):
     obj.name = new_name
     obj.badge_color = badge_color
     IncidentLog.query.filter_by(escalation_level=old_name).update({'escalation_level': new_name})
+    log_audit('Incidents', 'EDIT_ESCALATION', f'Mengubah Level Eskalasi "{old_name}" menjadi "{new_name}".')
     db.session.commit()
     flash(f'Level Eskalasi "{old_name}" diperbarui!', 'success')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -609,6 +745,7 @@ def delete_escalation_level(esc_id):
     IncidentLog.query.filter_by(escalation_level=obj.name).update({'escalation_level': fallback.name})
     old_name = obj.name
     db.session.delete(obj)
+    log_audit('Incidents', 'DELETE_ESCALATION', f'Menghapus Level Eskalasi "{old_name}".')
     db.session.commit()
     flash(f'Level Eskalasi "{old_name}" dihapus. Data dialihkan ke "{fallback.name}".', 'info')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -650,6 +787,7 @@ def add_sla_target():
         category_name=category_name,
         sla_percent=sla_percent
     ))
+    log_audit('Incidents', 'ADD_SLA', f'Menambah Target SLA "{name}" ({sla_percent}%).')
     db.session.commit()
     flash(f'Target SLA "{name}" ({sla_percent}%) ditambahkan!', 'success')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -691,6 +829,7 @@ def edit_sla_target(sla_id):
     obj.vendor_name = vendor_name
     obj.category_name = category_name
     obj.sla_percent = sla_percent
+    log_audit('Incidents', 'EDIT_SLA', f'Mengubah Target SLA "{new_name}" ({sla_percent}%).')
     db.session.commit()
     flash(f'Target SLA "{new_name}" diperbarui!', 'success')
     return redirect(url_for('dashboard', tab='incident_summary'))
@@ -705,6 +844,7 @@ def delete_sla_target(sla_id):
     obj = SlaTarget.query.get_or_404(sla_id)
     old_name = obj.name
     db.session.delete(obj)
+    log_audit('Incidents', 'DELETE_SLA', f'Menghapus Target SLA "{old_name}".')
     db.session.commit()
     flash(f'Target SLA "{old_name}" dihapus!', 'warning')
     return redirect(url_for('dashboard', tab='incident_summary'))

@@ -136,7 +136,9 @@
         <hr class="my-2">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2 flex-wrap">
+                {% if has_perm('tasks', 'add') %}
                 <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addTaskModal">+ Tambah Task Baru</button>
+                {% endif %}
                 <div id="kpiFilterBanner" class="d-none align-items-center gap-2 bg-light border rounded px-2 py-1">
                     <span class="small fw-bold text-dark" id="kpiFilterBannerText"></span>
                     <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" onclick="resetAllTaskQuickFilters()">
@@ -204,11 +206,13 @@
                     <td class="small text-secondary">{{ t.comments or '-' }}</td>
                     <td class="text-end text-nowrap">
                         <div class="btn-group action-group" role="group">
-                            {% if role in ['super_admin', 'admin'] %}
+                            {% if has_perm('tasks', 'edit') %}
                             <a href="{{ url_for('quick_status', task_id=t.id, new_status='Done') }}" class="btn btn-sm btn-outline-success" title="Tandai Done"><i class="bi bi-check-lg"></i></a>
                             <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editTaskModal{{ t.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
                             {% endif %}
+                            {% if has_perm('tasks', 'delete') %}
                             <a href="{{ url_for('delete_task', task_id=t.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus task {{ t.task_name }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
+                            {% endif %}
                         </div>
                     </td>
                 </tr>
@@ -224,6 +228,7 @@
 </div>
 
 <!-- Modal Tambah Task -->
+{% if has_perm('tasks', 'add') %}
 <div class="modal fade" id="addTaskModal" tabindex="-1">
     <div class="modal-dialog">
         <form method="POST" action="{{ url_for('add_task') }}" class="modal-content">
@@ -294,9 +299,10 @@
         </form>
     </div>
 </div>
+{% endif %}
 
 <!-- Modal Edit Task -->
-{% if role in ['super_admin', 'admin'] %}
+{% if has_perm('tasks', 'edit') %}
 {% for t in tasks %}
 <div class="modal fade" id="editTaskModal{{ t.id }}" tabindex="-1">
     <div class="modal-dialog">

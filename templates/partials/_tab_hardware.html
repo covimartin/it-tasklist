@@ -97,17 +97,30 @@
 
             {% if active_diagram %}
             <!-- Kanvas Interaktif Draw.io (embed.diagrams.net - Free & No Login) -->
-            <div class="border rounded overflow-hidden shadow-sm position-relative no-print" style="height: 680px; background: #f8fafc;">
+            <div class="border rounded overflow-hidden shadow-sm position-relative no-print" style="min-height: 680px; background: #f8fafc;">
                 <iframe
                     id="drawioTopologyFrame"
                     src="https://embed.diagrams.net/?embed=1&ui=kennedy&spin=1&proto=json&saveAndExit=0&noSaveBtn=0&noExitBtn=1&libraries=1"
-                    style="width: 100%; height: 100%; border: 0;"
+                    style="width: 100%; height: 680px; border: 0;"
                     allow="clipboard-read; clipboard-write">
                 </iframe>
+
+                <div id="drawioFallbackBox" class="p-4 text-center d-none">
+                    <div class="alert alert-warning d-inline-block text-start small mb-3">
+                        <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i> Editor Draw.io (<code>embed.diagrams.net</code>) gagal dimuat di jaringan ini</div>
+                        <div>Kemungkinan diblokir oleh firewall/proxy jaringan atau mengembalikan status 403. Anda tetap dapat melihat preview tersimpan di bawah atau memuat ulang iframe.</div>
+                    </div>
+                    <div class="mb-3">
+                        <button type="button" class="btn btn-sm btn-outline-primary" onclick="reloadDrawioFrame()">
+                            <i class="bi bi-arrow-clockwise me-1"></i> Muat Ulang Kanvas
+                        </button>
+                    </div>
+                    <div id="drawioFallbackPreview" class="bg-white border rounded p-3 mx-auto" style="max-width: 1000px;"></div>
+                </div>
             </div>
 
             <textarea id="initialTopoXml" class="d-none">{{ active_diagram.xml_data or '' }}</textarea>
-            <div id="storedTopoSvg" class="d-none">{{ active_diagram.preview_svg|safe if active_diagram.preview_svg else '' }}</div>
+            <textarea id="storedTopoSvgRaw" class="d-none">{{ active_diagram.preview_svg or '' }}</textarea>
 
             <div class="alert alert-light border small mt-2 mb-0 d-flex justify-content-between align-items-center flex-wrap gap-2 no-print">
                 <div>
@@ -244,17 +257,48 @@
         const iframe = document.getElementById('drawioTopologyFrame');
         if (!iframe) return;
 
-        const saveUrl = "{{ url_for('save_topology_diagram', diag_id=active_diagram.id) }}";
+        const saveUrl = {{ url_for('save_topology_diagram', diag_id=active_diagram.id) | tojson }};
+        const defaultTitle = {{ (active_diagram.title or '') | tojson }};
         const initialXmlEl = document.getElementById('initialTopoXml');
+        const storedSvgEl = document.getElementById('storedTopoSvgRaw');
         const statusEl = document.getElementById('topoSaveStatus');
         const titleInput = document.getElementById('topoTitleInput');
+        const fallbackBox = document.getElementById('drawioFallbackBox');
+        const fallbackPreview = document.getElementById('drawioFallbackPreview');
+
         let latestXml = initialXmlEl ? initialXmlEl.value : '';
-        let latestSvgDataUri = '';
+        let latestSvgDataUri = storedSvgEl ? storedSvgEl.value : '';
         let pendingAction = null;
+        let drawioReady = false;
 
         function setStatusBadge(html) {
             if (statusEl) statusEl.innerHTML = html;
         }
+
+        function showFallbackIfNotReady() {
+            if (drawioReady || !fallbackBox) return;
+            iframe.style.display = 'none';
+            fallbackBox.classList.remove('d-none');
+            if (fallbackPreview) {
+                if (latestSvgDataUri) {
+                    fallbackPreview.innerHTML = '<img src="' + latestSvgDataUri.replace(/"/g, '"') + '" alt="Saved Topology" style="max-width:100%;height:auto;">';
+                } else {
+                    fallbackPreview.innerHTML = '<div class="text-muted small py-3">Belum ada preview SVG tersimpan untuk diagram ini.</div>';
+                }
+            }
+        }
+
+        const fallbackTimer = setTimeout(showFallbackIfNotReady, 8000);
+
+        window.reloadDrawioFrame = function() {
+            if (!iframe) return;
+            drawioReady = false;
+            if (fallbackBox) fallbackBox.classList.add('d-none');
+            iframe.style.display = 'block';
+            iframe.src = iframe.src;
+            clearTimeout(fallbackTimer);
+            setTimeout(showFallbackIfNotReady, 8000);
+        };
 
         function postToDrawio(payload) {
             if (iframe && iframe.contentWindow) {
@@ -272,6 +316,8 @@
             }
 
             if (msg.event === 'init') {
+                drawioReady = true;
+                clearTimeout(fallbackTimer);
                 postToDrawio({
                     action: 'load',
                     autosave: 1,
@@ -309,7 +355,7 @@
         };
 
         function persistTopologyToServer(xmlStr, svgUri) {
-            const titleVal = titleInput ? titleInput.value.trim() : "{{ active_diagram.title }}";
+            const titleVal = (titleInput ? titleInput.value.trim() : '') || defaultTitle;
             fetch(saveUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -343,7 +389,7 @@
             if (dateTarget) dateTarget.textContent = 'Tanggal: ' + new Date().toLocaleString('id-ID');
 
             if (svgUri) {
-                area.innerHTML = '<img src="' + svgUri + '" alt="Network Topology" style="max-width: 100%; height: auto; max-height: 680px;">';
+                area.innerHTML = '<img src="' + svgUri.replace(/"/g, '"') + '" alt="Network Topology" style="max-width: 100%; height: auto; max-height: 680px;">';
             } else {
                 area.innerHTML = '<div class="text-muted py-4">Kanvas diagram masih kosong. Silakan gambar topologi terlebih dahulu.</div>';
             }
@@ -353,12 +399,16 @@
             const modalEl = document.getElementById('topologyPrintPreviewModal');
             const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
             modal.show();
-            pendingAction = 'print';
-            postToDrawio({
-                action: 'export',
-                format: 'svg',
-                spin: 'Menyiapkan Print Preview...'
-            });
+            if (drawioReady) {
+                pendingAction = 'print';
+                postToDrawio({
+                    action: 'export',
+                    format: 'svg',
+                    spin: 'Menyiapkan Print Preview...'
+                });
+            } else {
+                renderPrintPreviewContent(latestSvgDataUri);
+            }
         };
 
         window.executeTopologyPrint = function() {

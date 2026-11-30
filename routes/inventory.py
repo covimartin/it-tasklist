@@ -12,6 +12,18 @@ from utils import generate_next_code, has_perm, log_audit, normalize_cidr_input,
 
 inventory_bp = Blueprint('inventory', __name__)
 
+VALID_CONDITIONS = {'Bagus', 'Perbaikan', 'Rusak'}
+
+
+def _normalize_condition(raw_val, default='Bagus'):
+    val = (raw_val or '').strip()
+    if not val:
+        return default
+    for opt in VALID_CONDITIONS:
+        if val.lower() == opt.lower():
+            return opt
+    return default
+
 
 def _resolve_asset_perm_key(category_name='', section_hint=''):
     sec = (section_hint or '').strip()
@@ -113,10 +125,11 @@ def _build_inventory_topology_xml(items):
         cell_id = f"hw_{hw.id}"
         x, y = positions[hw.id]
         st_css = status_styles.get(hw.lifecycle_status, 'fillColor=#f8fafc;strokeColor=#334155;fontColor=#0f172a;')
+        cond_val = getattr(hw, 'condition_status', 'Bagus') or 'Bagus'
         label_html = (
             f"<b>{xml_escape(hw.hostname)}</b><br/>"
             f"<font style='font-size:10px;'>[{xml_escape(hw.category)}] {xml_escape(hw.ip_address)}</font><br/>"
-            f"<font style='font-size:9px;color:#475569;'>VLAN {xml_escape(hw.vlan)} • {xml_escape(hw.location)}</font>"
+            f"<font style='font-size:9px;color:#475569;'>VLAN {xml_escape(hw.vlan)} • {xml_escape(cond_val)} • {xml_escape(hw.location)}</font>"
         )
         style = (
             f"rounded=1;whiteSpace=wrap;html=1;arcSize=12;strokeWidth=2;{st_css}"
@@ -155,13 +168,16 @@ def _build_inventory_topology_xml(items):
 
 @inventory_bp.route('/add_hw_category', methods=['POST'])
 def add_hw_category():
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat menambah sub-menu Asset!', 'danger')
-        return redirect(url_for('dashboard', tab='hardware'))
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
 
     section = request.form.get('section', 'Hardware').strip()
     if section not in ['Hardware', 'Software']:
         section = 'Hardware'
+    if not _has_asset_action('add', section_hint=section):
+        flash('Akses ditolak! Anda tidak memiliki izin menambah sub-menu Asset.', 'danger')
+        return redirect(url_for('dashboard', tab='hardware'))
+
     name = request.form.get('hw_cat_name', '').strip()
     if name:
         if not HardwareCategory.query.filter_by(name=name).first():
@@ -176,11 +192,14 @@ def add_hw_category():
 
 @inventory_bp.route('/edit_hw_category/<int:hc_id>', methods=['POST'])
 def edit_hw_category(hc_id):
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat mengubah sub-menu Asset!', 'danger')
-        return redirect(url_for('dashboard', tab='hardware'))
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
 
     hc = HardwareCategory.query.get_or_404(hc_id)
+    if not _has_asset_action('edit', hc.name, hc.section):
+        flash('Akses ditolak! Anda tidak memiliki izin mengubah sub-menu Asset.', 'danger')
+        return redirect(url_for('dashboard', tab='hardware'))
+
     new_name = request.form.get('hw_cat_name', '').strip()
     if not new_name:
         flash('Nama sub-menu tidak boleh kosong!', 'danger')
@@ -202,11 +221,14 @@ def edit_hw_category(hc_id):
 
 @inventory_bp.route('/delete_hw_category/<int:hc_id>')
 def delete_hw_category(hc_id):
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat menghapus sub-menu Asset!', 'danger')
-        return redirect(url_for('dashboard', tab='hardware'))
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
 
     hc = HardwareCategory.query.get_or_404(hc_id)
+    if not _has_asset_action('delete', hc.name, hc.section):
+        flash('Akses ditolak! Anda tidak memiliki izin menghapus sub-menu Asset.', 'danger')
+        return redirect(url_for('dashboard', tab='hardware'))
+
     if HardwareCategory.query.count() <= 1:
         flash('Minimal harus menyisakan 1 sub-menu Asset!', 'warning')
         return redirect(url_for('dashboard', tab='hardware'))
@@ -226,12 +248,17 @@ def add_hardware():
     if 'user_id' not in session:
         return redirect(url_for('login'))
 
-    category = request.form.get('category', 'Access Point')
+    category = request.form.get('category', 'Access Point').strip() or 'Access Point'
     if not _has_asset_action('add', category):
         flash('Akses ditolak! Anda tidak memiliki izin menambah Asset pada kategori ini.', 'danger')
         return redirect(url_for('dashboard', tab='hardware'))
 
-    hostname = request.form['hostname'].strip()
+    hostname = request.form.get('hostname', '').strip()
+    ip_address = request.form.get('ip_address', '').strip()
+    if not hostname or not ip_address:
+        flash('Hostname dan IP Address wajib diisi!', 'danger')
+        return redirect(url_for('dashboard', tab='hardware', hw_view='assets'))
+
     asset_tag = request.form.get('asset_tag', '').strip() or generate_next_code(HardwareItem, 'asset_tag', 'AST-')
 
     w_raw = request.form.get('warranty_expiry', '').strip()
@@ -245,25 +272,29 @@ def add_hardware():
     p_raw = request.form.get('parent_id', '').strip()
     parent_id = int(p_raw) if p_raw.isdigit() else None
 
-    ip_address = request.form['ip_address'].strip()
+    lifecycle_status = request.form.get('lifecycle_status', 'Active').strip() or 'Active'
+    default_cond = 'Perbaikan' if lifecycle_status == 'In Repair' else 'Bagus'
+    condition_status = _normalize_condition(request.form.get('condition_status'), default=default_cond)
+
     item = HardwareItem(
         asset_tag=asset_tag,
         category=category,
         hostname=hostname,
-        hw_type=request.form['hw_type'].strip(),
+        hw_type=request.form.get('hw_type', '').strip() or category,
         serial_number=request.form.get('serial_number', '').strip() or None,
         mac_address=request.form.get('mac_address', '').strip() or None,
-        location=request.form['location'].strip(),
+        location=request.form.get('location', '').strip() or '-',
         ip_address=ip_address,
-        vlan=request.form['vlan'].strip(),
-        lifecycle_status=request.form.get('lifecycle_status', 'Active'),
+        vlan=request.form.get('vlan', '').strip() or '-',
+        lifecycle_status=lifecycle_status,
+        condition_status=condition_status,
         warranty_expiry=w_date,
         parent_id=parent_id,
         uplink_port=request.form.get('uplink_port', '').strip() or None,
         notes=request.form.get('notes', '').strip() or None
     )
     db.session.add(item)
-    log_audit('Assets', 'CREATE', f'Menambah asset [{asset_tag}] "{hostname}" ({item.category}, IP: {item.ip_address}).')
+    log_audit('Assets', 'CREATE', f'Menambah asset [{asset_tag}] "{hostname}" ({item.category}, IP: {item.ip_address}, Kondisi: {condition_status}).')
     db.session.commit()
     flash(f'Data Asset [{asset_tag}] berhasil ditambahkan!', 'success')
 
@@ -281,21 +312,31 @@ def edit_hardware(hw_id):
         return redirect(url_for('login'))
 
     item = HardwareItem.query.get_or_404(hw_id)
-    new_cat = request.form.get('category', item.category)
+    new_cat = request.form.get('category', item.category).strip() or item.category
     if not (_has_asset_action('edit', item.category) or _has_asset_action('edit', new_cat)):
         flash('Akses ditolak! Anda tidak memiliki izin mengedit Asset ini.', 'danger')
         return redirect(url_for('dashboard', tab='hardware'))
 
+    hostname = request.form.get('hostname', '').strip()
+    ip_address = request.form.get('ip_address', '').strip()
+    if not hostname or not ip_address:
+        flash('Hostname dan IP Address wajib diisi!', 'danger')
+        return redirect(url_for('dashboard', tab='hardware', hw_view='assets'))
+
     item.asset_tag = request.form.get('asset_tag', '').strip() or item.get_display_tag()
     item.category = new_cat
-    item.hostname = request.form['hostname'].strip()
-    item.hw_type = request.form['hw_type'].strip()
+    item.hostname = hostname
+    item.hw_type = request.form.get('hw_type', '').strip() or item.hw_type
     item.serial_number = request.form.get('serial_number', '').strip() or None
     item.mac_address = request.form.get('mac_address', '').strip() or None
-    item.location = request.form['location'].strip()
-    item.ip_address = request.form['ip_address'].strip()
-    item.vlan = request.form['vlan'].strip()
-    item.lifecycle_status = request.form.get('lifecycle_status', 'Active')
+    item.location = request.form.get('location', '').strip() or item.location
+    item.ip_address = ip_address
+    item.vlan = request.form.get('vlan', '').strip() or item.vlan
+    item.lifecycle_status = request.form.get('lifecycle_status', 'Active').strip() or 'Active'
+    item.condition_status = _normalize_condition(
+        request.form.get('condition_status'),
+        default=getattr(item, 'condition_status', 'Bagus') or 'Bagus'
+    )
 
     w_raw = request.form.get('warranty_expiry', '').strip()
     if w_raw:
@@ -315,7 +356,7 @@ def edit_hardware(hw_id):
     item.uplink_port = request.form.get('uplink_port', '').strip() or None
     item.notes = request.form.get('notes', '').strip() or None
 
-    log_audit('Assets', 'UPDATE', f'Mengedit asset [{item.asset_tag}] "{item.hostname}".')
+    log_audit('Assets', 'UPDATE', f'Mengedit asset [{item.asset_tag}] "{item.hostname}" (Kondisi: {item.condition_status}).')
     db.session.commit()
     flash('Data Asset berhasil diperbarui!', 'success')
     return redirect(url_for('dashboard', tab='hardware', hw_view='assets'))
@@ -371,7 +412,7 @@ def export_hardware_excel():
     ws.append([
         'No', 'Asset Tag', 'Sub-Menu / Category', 'Hostname', 'Type / Model',
         'Serial Number', 'MAC Address', 'Location', 'IP Address', 'VLAN',
-        'Lifecycle Status', 'Warranty Expiry', 'Uplink Parent', 'Notes'
+        'Lifecycle Status', 'Condition Status', 'Warranty Expiry', 'Uplink Parent', 'Notes'
     ])
 
     for idx, hw in enumerate(items, start=1):
@@ -380,6 +421,7 @@ def export_hardware_excel():
             idx, hw.get_display_tag(), hw.category, hw.hostname, hw.hw_type,
             hw.serial_number or '-', hw.mac_address or '-', hw.location,
             hw.ip_address, hw.vlan, hw.lifecycle_status,
+            getattr(hw, 'condition_status', 'Bagus') or 'Bagus',
             hw.warranty_expiry.strftime('%Y-%m-%d') if hw.warranty_expiry else '-',
             parent_label, hw.notes or '-'
         ])
@@ -408,12 +450,26 @@ def add_sparepart():
         flash(f'Kode SKU "{sku}" sudah digunakan!', 'warning')
         return redirect(url_for('dashboard', tab='hardware', hw_view='spareparts'))
 
+    name = request.form.get('name', '').strip()
+    if not name:
+        flash('Nama sparepart wajib diisi!', 'danger')
+        return redirect(url_for('dashboard', tab='hardware', hw_view='spareparts'))
+
+    try:
+        qty_val = max(int(request.form.get('quantity', 0) or 0), 0)
+    except ValueError:
+        qty_val = 0
+    try:
+        min_val = max(int(request.form.get('min_stock', 2) or 2), 0)
+    except ValueError:
+        min_val = 2
+
     item = SparepartItem(
         sku_code=sku,
-        name=request.form['name'].strip(),
+        name=name,
         category=request.form.get('category', 'Network Cable / Patchcord').strip(),
-        quantity=max(int(request.form.get('quantity', 0)), 0),
-        min_stock=max(int(request.form.get('min_stock', 2)), 0),
+        quantity=qty_val,
+        min_stock=min_val,
         unit=request.form.get('unit', 'Pcs').strip() or 'Pcs',
         location=request.form.get('location', 'IT Storage Room').strip(),
         remarks=request.form.get('remarks', '').strip() or None
@@ -432,10 +488,24 @@ def edit_sparepart(sp_id):
         return guard
 
     item = SparepartItem.query.get_or_404(sp_id)
-    item.name = request.form['name'].strip()
+    name = request.form.get('name', '').strip()
+    if not name:
+        flash('Nama sparepart wajib diisi!', 'danger')
+        return redirect(url_for('dashboard', tab='hardware', hw_view='spareparts'))
+
+    try:
+        qty_val = max(int(request.form.get('quantity', item.quantity) or 0), 0)
+    except ValueError:
+        qty_val = item.quantity
+    try:
+        min_val = max(int(request.form.get('min_stock', item.min_stock) or 2), 0)
+    except ValueError:
+        min_val = item.min_stock
+
+    item.name = name
     item.category = request.form.get('category', item.category).strip()
-    item.quantity = max(int(request.form.get('quantity', 0)), 0)
-    item.min_stock = max(int(request.form.get('min_stock', 2)), 0)
+    item.quantity = qty_val
+    item.min_stock = min_val
     item.unit = request.form.get('unit', 'Pcs').strip() or 'Pcs'
     item.location = request.form.get('location', '').strip()
     item.remarks = request.form.get('remarks', '').strip() or None
@@ -453,7 +523,10 @@ def adjust_sparepart(sp_id):
         return guard
 
     item = SparepartItem.query.get_or_404(sp_id)
-    delta = int(request.form.get('delta', 0))
+    try:
+        delta = int(request.form.get('delta', 0) or 0)
+    except ValueError:
+        delta = 0
     reason = request.form.get('reason', '').strip()
     old_qty = item.quantity
     item.quantity = max(0, item.quantity + delta)

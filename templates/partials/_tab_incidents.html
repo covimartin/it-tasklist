@@ -47,8 +47,10 @@
         <hr class="my-2">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="d-flex gap-2 flex-wrap">
-                {% if role == 'super_admin' %}
+                {% if has_perm('incidents', 'add') %}
                 <button class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#addIncidentModal">+ Catat Incident Baru</button>
+                {% endif %}
+                {% if role == 'super_admin' %}
                 <button class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#manageSlaTargetModal"><i class="bi bi-speedometer2"></i> Kelola Target SLA</button>
                 <button class="btn btn-outline-dark btn-sm" data-bs-toggle="modal" data-bs-target="#manageIncMasterModal"><i class="bi bi-gear"></i> Kelola Category & Vendor</button>
                 {% endif %}
@@ -265,8 +267,10 @@
                             <a href="{{ url_for('incident_to_task', inc_id=inc.id) }}" class="btn btn-sm btn-outline-success" title="Buat Task Follow-Up dari Incident ini" onclick="return confirm('Buat Task Follow-Up dari {{ inc.incident_code }} ke Daftar Pekerjaan IT?')">
                                 <i class="bi bi-arrow-right-square"></i>
                             </a>
-                            {% if role == 'super_admin' %}
+                            {% if has_perm('incidents', 'edit') %}
                             <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editIncidentModal{{ inc.id }}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                            {% endif %}
+                            {% if has_perm('incidents', 'delete') %}
                             <a href="{{ url_for('delete_incident', inc_id=inc.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus {{ inc.incident_code }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
                             {% endif %}
                         </div>
@@ -283,7 +287,7 @@
     </div>
 </div>
 
-{% if role == 'super_admin' %}
+{% if has_perm('incidents', 'add') %}
 <div class="modal fade" id="addIncidentModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <form method="POST" action="{{ url_for('add_incident') }}" class="modal-content">
@@ -391,7 +395,9 @@
         </form>
     </div>
 </div>
+{% endif %}
 
+{% if has_perm('incidents', 'edit') %}
 {% for inc in inc_analytics.incidents %}
 <div class="modal fade" id="editIncidentModal{{ inc.id }}" tabindex="-1">
     <div class="modal-dialog modal-lg">
@@ -500,7 +506,9 @@
     </div>
 </div>
 {% endfor %}
+{% endif %}
 
+{% if role == 'super_admin' %}
 <!-- Modal Kelola Target SLA Uptime (Dengan Fitur Edit & Delete) -->
 <div class="modal fade" id="manageSlaTargetModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
@@ -994,3 +1002,9 @@ function clearClientChartFilter() {
     }
 })();
 </script>
+```[cite: 11]
+
+### Hal Penting yang Perlu Dicek di Backend (`routes/`)
+Selain tampilan di `_tab_incidents.html`, pastikan *route* penyimpanan/edit/hapus incident (`add_incident`, `edit_incident`, `delete_incident`) di folder `routes/` juga mengecek `has_perm('incidents', ...)` (bukan hanya `session.get('role') != 'super_admin'`), agar permintaan `POST`/`GET` untuk role `admin` tidak ditolak di backend.
+
+Apakah Anda ingin melampirkan file *route* incident tersebut agar sekalian diperiksa dan dibagikan full code-nya?

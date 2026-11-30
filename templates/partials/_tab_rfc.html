@@ -4,7 +4,7 @@
             <span class="fw-bold text-dark fs-5"><i class="bi bi-git text-warning me-2"></i> IT Change Management & RFC Log</span>
             <div class="small text-muted">Catatan perubahan infrastruktur, upgrade firmware, migrasi VLAN, serta rencana rollback.</div>
         </div>
-        {% if role in ['super_admin', 'admin'] %}
+        {% if has_perm('change_management', 'add') %}
         <button class="btn btn-warning text-dark fw-bold btn-sm" data-bs-toggle="modal" data-bs-target="#addRfcModal">+ Buat Change Request (RFC)</button>
         {% endif %}
     </div>
@@ -44,10 +44,10 @@
                     <td class="small text-secondary">{{ rfc.rollback_plan or '-' }}</td>
                     <td class="text-end text-nowrap">
                         <div class="btn-group action-group" role="group">
-                            {% if role in ['super_admin', 'admin'] %}
+                            {% if has_perm('change_management', 'edit') %}
                             <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editRfcModal{{ rfc.id }}" title="Edit RFC"><i class="bi bi-pencil-square"></i></button>
                             {% endif %}
-                            {% if role == 'super_admin' %}
+                            {% if has_perm('change_management', 'delete') %}
                             <a href="{{ url_for('delete_rfc', rfc_id=rfc.id) }}" class="btn btn-sm btn-outline-danger" onclick="return confirm('Hapus {{ rfc.rfc_code }}?')" title="Hapus"><i class="bi bi-trash-fill"></i></a>
                             {% endif %}
                         </div>
@@ -61,7 +61,7 @@
     </div>
 </div>
 
-{% if role in ['super_admin', 'admin'] %}
+{% if has_perm('change_management', 'add') %}
 <div class="modal fade" id="addRfcModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <form method="POST" action="{{ url_for('add_rfc') }}" class="modal-content">
@@ -122,7 +122,9 @@
         </form>
     </div>
 </div>
+{% endif %}
 
+{% if has_perm('change_management', 'edit') %}
 {% for rfc in change_requests %}
 <div class="modal fade" id="editRfcModal{{ rfc.id }}" tabindex="-1">
     <div class="modal-dialog modal-lg">

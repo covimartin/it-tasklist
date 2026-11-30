@@ -23,8 +23,8 @@ except ImportError:
     HAS_FERNET = False
 
 
-def get_current_user():
-    if hasattr(g, '_cached_current_user'):
+def get_current_user(force_refresh=False):
+    if not force_refresh and hasattr(g, '_cached_current_user'):
         return g._cached_current_user
     uid = session.get('user_id')
     if not uid:
@@ -32,15 +32,67 @@ def get_current_user():
         return None
     from models import User
     u = User.query.get(uid)
+    if u:
+        # Sinkronkan role & username di session agar konsisten dengan DB
+        if session.get('role') != u.role:
+            session['role'] = u.role
+        if session.get('username') != u.username:
+            session['username'] = u.username
     g._cached_current_user = u
     return u
+
+
+def refresh_current_user():
+    return get_current_user(force_refresh=True)
 
 
 def has_perm(menu_key, action='view'):
     u = get_current_user()
     if not u:
         return False
-    return u.has_perm(menu_key, action)
+    if getattr(u, 'role', None) == 'super_admin':
+        return True
+    return bool(u.has_perm(menu_key, action))
+
+
+def normalize_permission_matrix(form_data, menu_schema=None, actions=None):
+    """Membangun dict izin secara deterministik dari checkbox form (menangani unchecked)."""
+    from models import MENU_PERMISSION_SCHEMA
+    schema = menu_schema if menu_schema is not None else MENU_PERMISSION_SCHEMA
+    action_list = actions or ['view', 'add', 'edit', 'delete']
+    matrix = {}
+
+    for item in schema:
+        m_key = item.get('key') if isinstance(item, dict) else item
+        if not m_key:
+            continue
+        allowed_actions = item.get('actions', action_list) if isinstance(item, dict) else action_list
+        m_perms = {}
+        for act in action_list:
+            if act not in allowed_actions:
+                m_perms[act] = False
+                continue
+            checked = (
+                request_has_flag(form_data, f"perm__{m_key}__{act}")
+                or request_has_flag(form_data, f"perms[{m_key}][{act}]")
+                or request_has_flag(form_data, f"{m_key}_{act}")
+            )
+            m_perms[act] = checked
+        # Jika ada izin tulis/hapus/edit yang aktif, pastikan 'view' juga aktif bila masuk schema
+        if 'view' in allowed_actions and any(m_perms.get(k) for k in ('add', 'edit', 'delete')):
+            m_perms['view'] = True
+        matrix[m_key] = m_perms
+
+    return matrix
+
+
+def request_has_flag(form_data, field_name):
+    if not form_data:
+        return False
+    val = form_data.get(field_name)
+    if val is None:
+        return False
+    return str(val).strip().lower() in ('1', 'true', 'on', 'yes')
 
 
 def get_first_allowed_dashboard_params(user_obj=None):
@@ -82,7 +134,7 @@ def require_perm(menu_key, action='view', redirect_params=None, is_json=False):
     if not has_perm(menu_key, action):
         if is_json:
             return jsonify({'ok': False, 'error': f'Akses ditolak ({menu_key}:{action})'}), 403
-        flash('Akses ditolak! Anda tidak memiliki izin untuk aksi ini.', 'danger')
+        flash(f'Akses ditolak! Anda tidak memiliki izin ({action}) untuk modul ini.', 'danger')
         if redirect_params:
             return redirect(url_for('dashboard', **redirect_params))
         fallback = get_first_allowed_dashboard_params()
@@ -93,6 +145,12 @@ def require_perm(menu_key, action='view', redirect_params=None, is_json=False):
 
 
 def _get_vault_key_bytes():
+    env_key = os.environ.get('VAULT_MASTER_KEY', '').strip()
+    if env_key:
+        raw_env = env_key.encode('utf-8')
+        if len(raw_env) >= 32:
+            return raw_env
+
     os.makedirs(current_app.instance_path, exist_ok=True)
     key_file = os.path.join(current_app.instance_path, 'vault_master.key')
     if os.path.exists(key_file):
@@ -159,16 +217,21 @@ def decrypt_secret(stored_text):
     return stored_text
 
 
-def log_audit(module, action, description, username=None, role=None):
+def log_audit(module, action, description, username=None, role=None, target_type=None, target_id=None):
     from models import AuditLog
     uname = username or session.get('username', 'system')
     urole = role or session.get('role', 'system')
+    desc_final = description
+    if target_type or target_id is not None:
+        ref_str = f"{target_type or ''}#{target_id if target_id is not None else ''}".strip('#')
+        if ref_str and f"({ref_str})" not in desc_final:
+            desc_final = f"{desc_final} ({ref_str})"
     db.session.add(AuditLog(
         username=uname,
         role=urole,
         module=module,
         action=action,
-        description=description
+        description=desc_final
     ))
 
 

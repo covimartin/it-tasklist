@@ -83,9 +83,9 @@ def _build_tasks_pdf_bytes(title, lines):
 
 @tasks_bp.route('/add_category', methods=['POST'])
 def add_category():
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat menambah kategori!', 'danger')
-        return redirect(url_for('dashboard', tab='tasks'))
+    guard = require_perm('tasks', 'add', {'tab': 'tasks'})
+    if guard:
+        return guard
 
     cat_name = request.form.get('category_name', '').strip()
     if cat_name:
@@ -101,9 +101,9 @@ def add_category():
 
 @tasks_bp.route('/edit_category/<int:cat_id>', methods=['POST'])
 def edit_category(cat_id):
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat mengubah kategori!', 'danger')
-        return redirect(url_for('dashboard', tab='tasks'))
+    guard = require_perm('tasks', 'edit', {'tab': 'tasks'})
+    if guard:
+        return guard
 
     cat = Category.query.get_or_404(cat_id)
     new_name = request.form.get('category_name', '').strip()
@@ -127,9 +127,9 @@ def edit_category(cat_id):
 
 @tasks_bp.route('/delete_category/<int:cat_id>')
 def delete_category(cat_id):
-    if session.get('role') != 'super_admin':
-        flash('Hanya Super Admin yang dapat menghapus kategori!', 'danger')
-        return redirect(url_for('dashboard', tab='tasks'))
+    guard = require_perm('tasks', 'delete', {'tab': 'tasks'})
+    if guard:
+        return guard
 
     cat = Category.query.get_or_404(cat_id)
     if Category.query.count() <= 1:

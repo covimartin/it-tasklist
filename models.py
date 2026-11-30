@@ -21,13 +21,13 @@ MENU_PERMISSION_SCHEMA = [
     ('contacts', 'CONTACT'),
 ]
 
+PERMISSION_ACTIONS = ('view', 'add', 'edit', 'delete')
+
 
 def build_default_permissions(role):
     perms = {}
     for key, _ in MENU_PERMISSION_SCHEMA:
-        if role == 'super_admin':
-            perms[key] = {'view': True, 'add': True, 'edit': True, 'delete': True}
-        elif role == 'admin':
+        if role in ('super_admin', 'admin'):
             perms[key] = {'view': True, 'add': True, 'edit': True, 'delete': True}
         else:
             if key == 'tasks':
@@ -71,9 +71,15 @@ class User(db.Model):
         try:
             parsed = json.loads(self.permissions)
             if isinstance(parsed, dict):
+                # Dukung alias lama 'incident_summary' -> 'incidents' jika ada
+                if 'incidents' not in parsed and 'incident_summary' in parsed:
+                    parsed['incidents'] = parsed['incident_summary']
+
                 result = {}
                 for key, _ in MENU_PERMISSION_SCHEMA:
-                    item = parsed.get(key, {})
+                    item = parsed.get(key, base.get(key, {}))
+                    if not isinstance(item, dict):
+                        item = {}
                     v_flag = bool(item.get('view', False))
                     a_flag = bool(item.get('add', False))
                     e_flag = bool(item.get('edit', False))
@@ -94,8 +100,9 @@ class User(db.Model):
     def has_perm(self, menu_key, action='view'):
         if self.role == 'super_admin':
             return True
+        normalized_key = 'incidents' if menu_key == 'incident_summary' else menu_key
         perms = self.get_permissions_dict()
-        menu_p = perms.get(menu_key, {})
+        menu_p = perms.get(normalized_key, {})
         if action == 'view':
             return bool(menu_p.get('view', False))
         return bool(menu_p.get('view', False) and menu_p.get(action, False))
@@ -194,6 +201,7 @@ class HardwareItem(db.Model):
     ip_address = db.Column(db.String(100), nullable=False)
     vlan = db.Column(db.String(50), nullable=False)
     lifecycle_status = db.Column(db.String(30), nullable=False, default='Active')
+    condition_status = db.Column(db.String(30), nullable=False, default='Bagus')
     warranty_expiry = db.Column(db.Date, nullable=True)
     parent_id = db.Column(db.Integer, db.ForeignKey('hardware_item.id'), nullable=True)
     uplink_port = db.Column(db.String(60), nullable=True)
@@ -204,6 +212,14 @@ class HardwareItem(db.Model):
     def get_display_tag(self):
         return self.asset_tag or f"AST-{self.id:04d}"
 
+    def get_condition_badge(self):
+        cond = (self.condition_status or 'Bagus').strip()
+        if cond.lower() == 'rusak':
+            return 'danger', 'Rusak'
+        if cond.lower() == 'perbaikan':
+            return 'warning', 'Perbaikan'
+        return 'success', 'Bagus'
+
     def get_warranty_badge(self):
         if not self.warranty_expiry:
             return 'secondary', 'No Info'
@@ -213,6 +229,14 @@ class HardwareItem(db.Model):
         elif diff <= 30:
             return 'warning', f'Exp {diff}d lagi'
         return 'success', f'Valid ({self.warranty_expiry})'
+
+    def get_recent_incidents(self, limit=5):
+        items = getattr(self, 'incidents', None) or []
+        return sorted(items, key=lambda x: x.incident_at or datetime.min, reverse=True)[:limit]
+
+    def get_recent_pm(self, limit=5):
+        items = getattr(self, 'pm_schedules', None) or []
+        return sorted(items, key=lambda x: x.next_due_date or datetime.max.date())[:limit]
 
 
 class SparepartCategory(db.Model):
@@ -439,6 +463,7 @@ class NetworkDiagram(db.Model):
     preview_svg = db.Column(db.Text, nullable=True)
     updated_at = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now)
     updated_by = db.Column(db.String(80), nullable=False, default='admin')
+
 
 class IpamSubnet(db.Model):
     __tablename__ = 'ipam_subnet'

@@ -87,6 +87,9 @@ def init_database(app):
         if 'lifecycle_status' not in hw_cols:
             db.session.execute(text("ALTER TABLE hardware_item ADD COLUMN lifecycle_status VARCHAR(30) DEFAULT 'Active'"))
             db.session.execute(text("UPDATE hardware_item SET lifecycle_status = 'Active' WHERE lifecycle_status IS NULL"))
+        if 'condition_status' not in hw_cols:
+            db.session.execute(text("ALTER TABLE hardware_item ADD COLUMN condition_status VARCHAR(30) DEFAULT 'Bagus'"))
+            db.session.execute(text("UPDATE hardware_item SET condition_status = 'Bagus' WHERE condition_status IS NULL"))
         if 'warranty_expiry' not in hw_cols:
             db.session.execute(text("ALTER TABLE hardware_item ADD COLUMN warranty_expiry DATE"))
         if 'parent_id' not in hw_cols:
@@ -115,7 +118,7 @@ def init_database(app):
 
         db.session.commit()
 
-        # Auto-enkripsi kredensial lama & isi asset_tag
+        # Auto-enkripsi kredensial lama & isi asset_tag / condition_status
         for c_item in Credential.query.all():
             changed = False
             if c_item.password and not c_item.password.startswith('ENC::'):
@@ -131,8 +134,14 @@ def init_database(app):
                 db.session.add(c_item)
 
         for hw_item in HardwareItem.query.all():
+            hw_changed = False
             if not hw_item.asset_tag:
                 hw_item.asset_tag = f"AST-{hw_item.id:04d}"
+                hw_changed = True
+            if not getattr(hw_item, 'condition_status', None):
+                hw_item.condition_status = 'Bagus'
+                hw_changed = True
+            if hw_changed:
                 db.session.add(hw_item)
 
         db.session.commit()
